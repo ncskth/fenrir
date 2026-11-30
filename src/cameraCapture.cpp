@@ -5,163 +5,10 @@ namespace Fenrir {
     using namespace std::chrono_literals;
     using namespace std;
 
-    barrier sync_point(2);
 
-    tuple<cv::Mat, cv::Mat> buildScatterIndex(
-        const cv::Mat& undistortRectifyMap1,
-        const cv::Mat& undistortRectifyMap2,
-        const int height, const int width
-    ) {
-        cv::Mat mapX(height, width, CV_32SC1);
-        cv::Mat mapY(height, width, CV_32SC1);
-        cv::Mat scoreX = cv::Mat::ones(height, width, CV_32FC1);
-        cv::Mat scoreY = cv::Mat::ones(height, width, CV_32FC1);
-
-        for (int y = 0; y < height; y++) {
-            for (int x = 0; x < width; x++) {
-                float xf = undistortRectifyMap1.at<float>(y, x);
-                float yf = undistortRectifyMap2.at<float>(y, x);
-
-                long xl = lround(xf);
-                long yl = lround(yf);
-
-                float errx = abs(xf - xl);
-                float erry = abs(yf - yl);
-
-                // first check if the nearest integer pixel is the best fit
-                if(errx < scoreX.at<float>(yl, xl) && erry < scoreY.at<float>(yl, xl)) {
-                    mapX.at<int>(yl, xl) = x;
-                    mapY.at<int>(yl, xl) = y;
-                    scoreX.at<float>(yl, xl) = errx;
-                    scoreY.at<float>(yl, xl) = erry;
-                }
-                // otherwise check all four neighbors
-                else {
-                    // technically this is not the most efficient logic, but it doesn't matter
-                    xl = floorl(xf);
-                    yl = floorl(yf);
-                    errx = abs(xf - xl);
-                    erry = abs(yf - yl);
-                    if(errx < scoreX.at<float>(yl, xl) && erry < scoreY.at<float>(yl, xl)) {
-                        mapX.at<int>(yl, xl) = x;
-                        mapY.at<int>(yl, xl) = y;
-                        scoreX.at<float>(yl, xl) = errx;
-                        scoreY.at<float>(yl, xl) = erry;
-                    }
-                    else {
-                        xl++;
-                        errx = abs(xf - xl);
-                        if(errx < scoreX.at<float>(yl, xl) && erry < scoreY.at<float>(yl, xl)) {
-                            mapX.at<int>(yl, xl) = x;
-                            mapY.at<int>(yl, xl) = y;
-                            scoreX.at<float>(yl, xl) = errx;
-                            scoreY.at<float>(yl, xl) = erry;
-                        }
-                        else {
-                            yl++;
-                            erry = abs(yf - yl);
-                            if(errx < scoreX.at<float>(yl, xl) && erry < scoreY.at<float>(yl, xl)) {
-                                mapX.at<int>(yl, xl) = x;
-                                mapY.at<int>(yl, xl) = y;
-                                scoreX.at<float>(yl, xl) = errx;
-                                scoreY.at<float>(yl, xl) = erry;
-                            }
-                            else {
-                                xl--;
-                                errx = abs(xf - xl);
-                                if(errx < scoreX.at<float>(yl, xl) && erry < scoreY.at<float>(yl, xl)) {
-                                    mapX.at<int>(yl, xl) = x;
-                                    mapY.at<int>(yl, xl) = y;
-                                    scoreX.at<float>(yl, xl) = errx;
-                                    scoreY.at<float>(yl, xl) = erry;
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        return {mapX, mapY};
-    }
-
-    void updateImageAndTimestamps(
-        const double decay,
-        const double gain,
-        const int width,
-        const cv::Mat& undistortRectifyMap1,
-        const cv::Mat& undistortRectifyMap2,
-        const dv::EventStore& events,
-        const int start,
-        const int stop,
-        cv::Mat& image,
-        vector<int64_t>& timestamps
-    ) {
-        for(int i = start; i < stop; i++) {
-            auto ev = events[i];
-
-            int x = undistortRectifyMap1.at<int>(ev.y(), ev.x());
-            int y = undistortRectifyMap2.at<int>(ev.y(), ev.x());
-            double val = image.at<double>(y, x);
-
-            if((ev.polarity() && val < 0.9) || (!ev.polarity() && val > 0.1)) {
-                double diff = ev.polarity() ? gain : -gain;
-                // timestamps are in microseconds, decay is in milliseconds
-                double decayed = exp(1e-3*( timestamps[width*y + x] - ev.timestamp() )/decay) * (val - 0.5);
-                image.at<double>(y, x) = decayed + diff + 0.5;
-                timestamps[width*y + x] = ev.timestamp();
-            }
-        }
-    }
-
-    vector<tuple<int, int>> updateImageAndTimestampsReturnEvents(
-        const double decay,
-        const double gain,
-        const int width,
-        const cv::Mat& undistortRectifyMap1,
-        const cv::Mat& undistortRectifyMap2,
-        const dv::EventStore& events,
-        const int start,
-        const int stop,
-        cv::Mat& image,
-        vector<int64_t>& timestamps
-    ) {
-        vector<tuple<int, int>> rectifiedEvents;
-        rectifiedEvents.reserve(max(0, stop - start));
-
-        for(int i = start; i < stop; i++) {
-            auto ev = events[i];
-
-            int x = undistortRectifyMap1.at<int>(ev.y(), ev.x());
-            int y = undistortRectifyMap2.at<int>(ev.y(), ev.x());
-            rectifiedEvents.push_back({x, y});
-
-            double val = image.at<double>(y, x);
-
-            if((ev.polarity() && val < 0.9) || (!ev.polarity() && val > 0.1)) {
-                double diff = ev.polarity() ? gain : -gain;
-                // timestamps are in microseconds, decay is in milliseconds
-                double decayed = exp(1e-3*( timestamps[width*y + x] - ev.timestamp() )/decay) * (val - 0.5);
-                image.at<double>(y, x) = decayed + diff + 0.5;
-                timestamps[width*y + x] = ev.timestamp();
-            }
-        }
-
-        return rectifiedEvents;
-    }
-
-    void rightCameraCapture(
-        const cv::Size resolution,
+    void cameraCapture(
         const string serial,
-        const string hotPixelXFile,
-        const string hotPixelYFile,
-        const int highPassMicroseconds,
-        const int accumulatorTimeConstant,
-        const double accumulatorGain,
-        const int sendIntervalMilliseconds,
-        const cv::Mat undistortRectifyMat1,
-        const cv::Mat undistortRectifyMat2,
-        cv::Mat& image,
-        vector<int64_t>& timestamps
+        queue<dv::EventStore>& outgoingEvents
         ) {
 
         // Open the stereo camera with camera names from calibration
@@ -172,100 +19,16 @@ namespace Fenrir {
             throw dv::exceptions::RuntimeError("Input camera does not provide an event stream.");
         }
 
-        dv::noise::BackgroundActivityNoiseFilter highPass(resolution, highPassMicroseconds*1us);
-        //dv::noise::LowPassFilter lowPass(resolution, lowPassHz);
-
-        auto hotPixelsX = cnpy::npy_load(hotPixelXFile);
-        auto hotPixelsY = cnpy::npy_load(hotPixelYFile);
-        cv::Mat mask(resolution, CV_8UC1, cv::Scalar(255));
-        for(size_t i = 0; i < hotPixelsX.num_vals; i++) {
-            int x = hotPixelsX.data<int>()[i];
-            int y = hotPixelsY.data<int>()[i];
-            mask.at<uchar>(x, y) = 0;
-        }
-        dv::EventMaskFilter maskFilter(mask);
-
-        //dv::EventStore eventBuffer;
-
-        // Initialize an accumulator with some resolution
-        dv::Accumulator accumulator(resolution);
-
-        // Apply configuration, these values can be modified to taste
-        //accumulator.setMinPotential(0.f);
-        //accumulator.setMaxPotential(1.f);
-        //accumulator.setNeutralPotential(0.5f);
-        //accumulator.setEventContribution(accumulatorGain);
-        //accumulator.setDecayFunction(dv::Accumulator::Decay::EXPONENTIAL);
-        //accumulator.setDecayParam(1e3*accumulatorTimeConstant);
-        //accumulator.setIgnorePolarity(false);
-        //accumulator.setSynchronousDecay(false);
-
-        auto inverted = buildScatterIndex(undistortRectifyMat1, undistortRectifyMat2, resolution.height, resolution.width);
-        cv::Mat redistortRectifyMat1 = get<0>(inverted);
-        cv::Mat redistortRectifyMat2 = get<1>(inverted);
-
-        cout << "Right camera ready!" << endl;
-        sync_point.arrive_and_wait();
-
-        auto lastQPush = chrono::high_resolution_clock::now();
-
         while (camera->isRunning()) {
             if (const auto raw = camera->getNextEventBatch()) {
-                //highPass.accept(*raw);
-                //const auto high = highPass.generateEvents();
-                //lowPass.accept(high);
-                //const auto low = lowPass.generateEvents();
-                //maskFilter.accept(*raw);
-                //const auto masked = maskFilter.generateEvents();
-                auto future = async(launch::async, [&] {
-                    updateImageAndTimestamps(
-                        accumulatorTimeConstant,
-                        accumulatorGain,
-                        resolution.width,
-                        ref(redistortRectifyMat1),
-                        ref(redistortRectifyMat2),
-                        *raw,
-                        0,
-                        (int)(raw->size())/2,
-                        image,
-                        timestamps);
-                });
-                updateImageAndTimestamps(
-                    accumulatorTimeConstant,
-                    accumulatorGain,
-                    resolution.width,
-                    ref(redistortRectifyMat1),
-                    ref(redistortRectifyMat2),
-                    *raw,
-                    (int)(raw->size())/2,
-                    (int)(raw->size()),
-                    image,
-                    timestamps);
-                future.get();
-            }
-
-            auto now = chrono::high_resolution_clock::now();
-            if (now - lastQPush > sendIntervalMilliseconds * 1ms) {
-                /*
-                dv::Frame frame = accumulator.generateFrame();
-                cv::Mat imageDistorted = frame.image;
-                cv::Mat image;
-                //cv::undistort(imageDistorted, image, cameraMatrix, distortionCoeffs);
-                cv::remap(imageDistorted, image, undistortRectifyMat1, undistortRectifyMat2, cv::INTER_LINEAR);
-                cv::Mat blurred;
-                cv::blur(image, blurred, cv::Size(3, 3));
-                outgoingImages1.push(blurred);
-                cv::Mat frameToDepth;
-                blurred.convertTo(frameToDepth, CV_64F);
-                outgoingImages2.push(frameToDepth);
-                */
-
-                sync_point.arrive_and_wait();
-                lastQPush = now;
+                outgoingEvents.push(*raw);
+            } else {
+                this_thread::sleep_for(1ms);
             }
         }
     }
 
+    /*
     void leftCameraCapture(
         const cv::Size resolution,
         const string serial,
@@ -411,4 +174,5 @@ namespace Fenrir {
             }
         }
     }
+    */
 }

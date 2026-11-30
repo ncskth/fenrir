@@ -37,13 +37,9 @@ int main(int argc, char* argv[])
     string calibJSONPath;
     string hotPixelsDir;
     string clientAddr;
-    int highPassMicroseconds;
-    double lowPassHz;
     int readCameraMilliseconds;
     int eventAccumulatorMilliseconds;
     double eventAccumulatorGain;
-    int aaSurfacePatchesX;
-    int aaSurfacePatchesY;
     double minBlockVariance;
     double minBlockCorrelation;
     int maxEventsInBuffer;
@@ -57,14 +53,9 @@ int main(int argc, char* argv[])
     desc.add_options()
         ("calibration-json", po::value<std::string>(&calibJSONPath), "Camera calibration file written in JSON according to inivation standards")
         ("hot-pixels-dir", po::value<std::string>(&hotPixelsDir), "In which directory to find numpy files describing which camera pixels are hot")
-        ("client-addr", po::value<std::string>(&clientAddr)->default_value(""), "If empty, visualize on the local machine, otherwise, send visualization frames to this IP address")
-        ("high-pass-us", po::value<int>(&highPassMicroseconds)->default_value(1000), "Background noise filter time constant in microseconds")
-        ("low-pass-hz", po::value<double>(&lowPassHz)->default_value(500.0), "Low pass filter frequency (inverse of refractory period)")
         ("read-camera-ms", po::value<int>(&readCameraMilliseconds)->default_value(100), "Interval in milliseconds in which buffered data from the camera is sent to the rest of the system")
         ("event-accumulator-ms", po::value<int>(&eventAccumulatorMilliseconds)->default_value(1000), "Decay constant of the event accumulator in milliseconds")
         ("event-accumulator-gain", po::value<double>(&eventAccumulatorGain)->default_value(0.15), "Contribution of individual events to the accumulator")
-        ("aa-patches-x", po::value<int>(&aaSurfacePatchesX)->default_value(4), "How many grid patches for adaptive accumulation, x axis")
-        ("aa-patches-y", po::value<int>(&aaSurfacePatchesY)->default_value(3), "How many grid patches for adaptive accumulation, y axis")
         ("sbm-min-variance", po::value<double>(&minBlockVariance)->default_value(0.05), "Minimum variance that a time surface patch must possess to be matched.")
         ("sbm-event-downsampling", po::value<int>(&sbmEventDownsampling)->default_value(50), "Rate at which we downsample events to get blocks for SBM")
         ("sbm-min-correlation", po::value<double>(&minBlockCorrelation)->default_value(.7), "Minimum correlation between two matched blocks in stereo block matching.")
@@ -80,13 +71,9 @@ int main(int argc, char* argv[])
 
     cout << "Camera calibration file: " << calibJSONPath << endl;
     cout << "Hot pixel directory: " << hotPixelsDir << endl;
-    cout << "Background activity time constant: " << highPassMicroseconds << "us" << endl;
-    cout << "Low pass frequency: " << lowPassHz << "Hz" << endl;
     cout << "Interval at which camera data is collected: " << readCameraMilliseconds << "ms" << endl;
     cout << "Event accumulator decay time constant: " << eventAccumulatorMilliseconds << "ms" << endl;
     cout << "Event accumulator gain per event: " << eventAccumulatorGain << endl;
-    cout << "Adaptive accumulation patches X: " << aaSurfacePatchesX << endl;
-    cout << "Adaptive accumulation patches Y: " << aaSurfacePatchesY << endl;
     cout << "SBM minimum block variance: " << minBlockVariance << endl;
     cout << "SBM minimum block correlation: " << minBlockCorrelation << endl;
     cout << "Maximum number of events in buffer: " << maxEventsInBuffer << endl;
@@ -104,9 +91,11 @@ int main(int argc, char* argv[])
     cv::Point3f accelBias = imuCalib.accOffsetAvg;
     */
 
-    queue<vector<tuple<int, int>>> leftEventsToMap;
-    queue<vector<dv::IMU>> imuQueue;
-    queue<cv::Mat> velocityVisQueue;
+    queue<dv::EventStore> leftEventsToImage;
+    queue<dv::EventStore> rightEventsToImage;
+    queue<vector<tuple<int, int>>> leftEventsToDepth;
+    //queue<vector<dv::IMU>> imuQueue;
+    //queue<cv::Mat> velocityVisQueue;
     queue<vector<StereoBlockMatch>> depthEstimateQueue;
 
     cv::Mat leftImage = 0.5*cv::Mat::ones(calibData.height, calibData.width, CV_64FC1);
@@ -121,37 +110,49 @@ int main(int argc, char* argv[])
     cv::Mat trajectoryVisualization = cv::Mat::zeros(400, 400, CV_8UC1);
 
     thread leftCameraCaptureThread(
-        &leftCameraCapture,
-        calibData.resolution,
+        &cameraCapture,
         calibData.leftCameraName,
+        ref(leftEventsToImage)
+    );
+    thread rightCameraCaptureThread(
+        &cameraCapture,
+        calibData.rightCameraName,
+        ref(rightEventsToImage)
+    );
+    thread leftImageRepresentationThread(
+        &asyncLowPassImageRepresentationReturnEvents,
+        calibData.resolution,
+        //calibData.leftCameraName,
         hotPixelsDir + "/hot_pixels_left_x.npy",
         hotPixelsDir + "/hot_pixels_left_y.npy",
-        highPassMicroseconds,
+        //highPassMicroseconds,
         eventAccumulatorMilliseconds,
         eventAccumulatorGain,
         readCameraMilliseconds,
         maxEventsInBuffer,
         calibData.leftUndistortRectifyMap1,
         calibData.leftUndistortRectifyMap2,
-        ref(leftEventsToMap),
+        ref(leftEventsToImage),
+        ref(leftEventsToDepth),
         ref(leftImage),
-        ref(leftTimestamps),
-        ref(imuQueue)
+        ref(leftTimestamps)
+        //ref(imuQueue)
     );
-    thread rightCameraCaptureThread(
-        &rightCameraCapture,
+    thread rightImageRepresentationThread(
+        &asyncLowPassImageRepresentation,
         calibData.resolution,
-        calibData.rightCameraName,
-        hotPixelsDir + "/hot_pixels_right_x.npy",
-        hotPixelsDir + "/hot_pixels_right_y.npy",
-        highPassMicroseconds,
+        //calibData.rightCameraName,
+        //highPassMicroseconds,
         eventAccumulatorMilliseconds,
         eventAccumulatorGain,
-        readCameraMilliseconds,
+        //readCameraMilliseconds,
+        //maxEventsInBuffer,
         calibData.rightUndistortRectifyMap1,
         calibData.rightUndistortRectifyMap2,
+        ref(rightEventsToImage),
         ref(rightImage),
         ref(rightTimestamps)
+        //ref(imuQueue)
     );
 
     //thread trackingThread(
@@ -172,7 +173,7 @@ int main(int argc, char* argv[])
         sbmHalfBlockHeight,
         sbmEventDownsampling,
         sbmSearchBound,
-        ref(leftEventsToMap),
+        ref(leftEventsToDepth),
         ref(leftImage),
         ref(rightImage),
         ref(depthEstimateQueue)
@@ -214,14 +215,17 @@ int main(int argc, char* argv[])
                 // write to display
                 cv::imshow("Depth Demo", image);
                 cv::waitKey(2);
+            } else {
+                // Wait for a small amount of time to avoid CPU overhaul
+                this_thread::sleep_for(chrono::milliseconds(2));
             }
 
+            /*
             if (!imuQueue.empty()) {
                 imuQueue.pop();
             }
+            */
 
-            // Wait for a small amount of time to avoid CPU overhaul
-            this_thread::sleep_for(chrono::milliseconds(1));
         }
     }
     else {
@@ -239,12 +243,15 @@ int main(int argc, char* argv[])
                 rightImageToRender.convertTo(rightImageU8, CV_8UC1);
 
                 sender.sendFullDepthFrame(leftImageU8, rightImageU8, depthResults);
+            } else {
+                // Wait for a small amount of time to avoid CPU overhaul
+                this_thread::sleep_for(chrono::milliseconds(2));
             }
+            /*
             if (!imuQueue.empty()) {
                 imuQueue.pop();
             }
-            // Wait for a small amount of time to avoid CPU overhaul
-            this_thread::sleep_for(chrono::milliseconds(2));
+            */
         }
     }
     return 0;

@@ -100,7 +100,7 @@ int main(int argc, char* argv[]) {
     string calibJSONPath = "";
     string videoName = "";
     int fps = 10;
-    int sbmSearchBound = 100;
+    int sbmSearchBound = 200;
 
     po::options_description desc("Allowed options");
     desc.add_options()

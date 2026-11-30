@@ -23,11 +23,18 @@ else()
     message(FATAL_ERROR "cnpy not found")
 endif()
 
-add_executable(DepthDemo src/depthDemo.cpp
-    src/visualization.cpp
+add_executable(Viewer src/viewer.cpp
+    src/calibData.cpp
     src/cameraCapture.cpp
+    src/imageRepresentation.cpp)
+target_include_directories(Viewer PRIVATE include)
+
+add_executable(DepthDemo src/depthDemo.cpp
+    src/calibData.cpp
+    src/cameraCapture.cpp
+    src/imageRepresentation.cpp
     src/disparityEstimation.cpp
-    src/calibData.cpp)
+    src/visualization.cpp)
 target_include_directories(DepthDemo PRIVATE include)
 
 add_executable(VisClient src/visualizationClient.cpp
@@ -37,6 +44,15 @@ target_include_directories(VisClient PRIVATE include)
 
 add_executable(IMUBias src/printImuBias.cpp)
 
+target_link_libraries(Viewer PUBLIC
+    dv::processing
+    ${OpenCV_LIBS}    # Changed from opencv_core
+    cnpy_imported
+    Boost::program_options
+    cppzmq
+    fmt::fmt
+)
+
 target_link_libraries(DepthDemo PUBLIC
     dv::processing
     ${OpenCV_LIBS}    # Changed from opencv_core
@@ -45,6 +61,7 @@ target_link_libraries(DepthDemo PUBLIC
     cppzmq
     fmt::fmt
 )
+
 target_link_libraries(VisClient PUBLIC
     dv::processing
     ${OpenCV_LIBS}    # Changed from opencv_core

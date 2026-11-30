@@ -2,285 +2,435 @@
 
 namespace Fenrir {
 
-    using namespace std;
     using namespace std::chrono_literals;
+    using namespace std;
 
-    cv::Mat adaptiveAccumulation(
-        cv::Size resolution,
-        int x_patches,
-        int y_patches,
-        const dv::EventStore events)
-    {
+    barrier sync_point(2);
 
-        int n_events = events.size();
+    tuple<cv::Mat, cv::Mat> buildScatterIndex(
+        const cv::Mat& undistortRectifyMap1,
+        const cv::Mat& undistortRectifyMap2,
+        const int height, const int width
+    ) {
+        cv::Mat mapX(height, width, CV_32SC1);
+        cv::Mat mapY(height, width, CV_32SC1);
+        cv::Mat scoreX = cv::Mat::ones(height, width, CV_32FC1);
+        cv::Mat scoreY = cv::Mat::ones(height, width, CV_32FC1);
 
-        cv::Mat representation_AA = cv::Mat::zeros(resolution, CV_8U); // for temporal stereo matching
-        cv::Mat AA_frequency = cv::Mat::zeros(resolution, CV_8U);      // for point sampling
+        for (int y = 0; y < height; y++) {
+            for (int x = 0; x < width; x++) {
+                float xf = undistortRectifyMap1.at<float>(y, x);
+                float yf = undistortRectifyMap2.at<float>(y, x);
 
-        std::vector<double> last_activity(x_patches * y_patches, 0), event_activity(x_patches * y_patches, 0), beta(x_patches * y_patches, 0);
-        std::vector<double> last_event_time(x_patches * y_patches, 0);
-        std::vector<bool> flag(x_patches * y_patches, true);
-        int flags = 0;
-        double conv_thresh_ = 0.95; // convergence threshold
-        std::vector<double> final_activity(x_patches * y_patches, 0);
-        std::vector<int> num(x_patches * y_patches, 0);
+                long xl = lround(xf);
+                long yl = lround(yf);
 
-        // std::vector<int> nums_temp(x_patches * y_patches, 0);
-        int nums_EQ = 0;
-        // calculate the final activity by all events, also can be estimated by eq. 3 in the paper
-        for (size_t i = 0; i < n_events; i++)
-        {
-            int64_t ts = events[i].timestamp();
-            int16_t ex = events[i].x();
-            int16_t ey = events[i].y();
-            ////cout << "height " << resolution.height << endl;
-            ////cout << "width " << resolution.width << endl;
-            // cout << "e.y " << ey << endl;
-            // cout << "e.x " << ex << endl;
-            int y = (int)ey / (int)ceil((double)resolution.height / (double)y_patches);
-            int x = (int)ex / (int)ceil((double)resolution.width / (double)x_patches);
-            ////cout << "y " << y << endl;
-            ////cout << "x " << x << endl;
-            beta[y * x_patches + x] = 1 / (1 + final_activity[y * x_patches + x] * abs(ts * 1e-6 - last_event_time[y * x_patches + x])); // eq. 2
-            ////cout << "eq 2" << endl;
-            if (y * x_patches + x >= x_patches * y_patches)
-                exit(-1);
-            final_activity[y * x_patches + x] = beta[y * x_patches + x] * final_activity[y * x_patches + x] + 1; // eq. 1
-            ////cout << "eq 1" << endl;
-            last_event_time[y * x_patches + x] = ts * 1e-6;
-            ////cout << "updated time`" << endl;
-            // nums_temp[y * x_patches + x]++;
-        }
-        // cout << "finished first loop" << endl;
-        //  for(int i = 0; i < x_patches * y_patches; i++)
-        //  final_activity[i] = std::sqrt(1 / (0.01 / nums_temp[i]));  // eq. 3
+                float errx = abs(xf - xl);
+                float erry = abs(yf - yl);
 
-        fill(beta.begin(), beta.end(), 0);
-        fill(last_event_time.begin(), last_event_time.end(), 0);
-        for (int i = n_events - 1; i >= 0; i--) // traverse events in reverse to accumulate the latest events
-        {
-            int64_t ts = events[i].timestamp();
-            int16_t ex = events[i].x();
-            int16_t ey = events[i].y();
-            // cout << "e.y " << ey << endl;
-            // cout << "e.x " << ex << endl;
-            int y = (int)ey / (int)ceil((double)resolution.height / (double)y_patches);
-            int x = (int)ex / (int)ceil((double)resolution.width / (double)x_patches);
-            ////cout << "y " << y << endl;
-            ////cout << "x " << x << endl;
-            if (flag[y * x_patches + x] != true)
-                continue;
-            beta[y * x_patches + x] = 1 / (1 + event_activity[y * x_patches + x] * abs(ts * 1e-6 - last_event_time[y * x_patches + x])); // eq. 2
-            ////cout << "eq 2" << endl;
-            event_activity[y * x_patches + x] = beta[y * x_patches + x] * event_activity[y * x_patches + x] + 1; // eq. 1
-            ////cout << "eq 1" << endl;
-            last_event_time[y * x_patches + x] = ts * 1e-6;
-            ////cout << "updated last event time" << endl;
-            AA_frequency.at<uchar>(ey, ex)++;
-            num[y * x_patches + x]++;
-            if (AA_frequency.at<uchar>(ey, ex) >= 1)
-                representation_AA.at<uchar>(ey, ex) = 255;
-            if (num[y * x_patches + x] >= 10) // each patch is checked for convergence once every ten events accumulated
-            {
-                if (last_activity[y * x_patches + x] != 0)
-                {
-                    if ((abs(event_activity[y * x_patches + x] - final_activity[y * x_patches + x])) < conv_thresh_)
-                    {
-                        flag[y * x_patches + x] = false;
-                        flags++;
-                        if (flags == x_patches * y_patches)
-                            break;
-                        else
-                            continue;
+                // first check if the nearest integer pixel is the best fit
+                if(errx < scoreX.at<float>(yl, xl) && erry < scoreY.at<float>(yl, xl)) {
+                    mapX.at<int>(yl, xl) = x;
+                    mapY.at<int>(yl, xl) = y;
+                    scoreX.at<float>(yl, xl) = errx;
+                    scoreY.at<float>(yl, xl) = erry;
+                }
+                // otherwise check all four neighbors
+                else {
+                    // technically this is not the most efficient logic, but it doesn't matter
+                    xl = floorl(xf);
+                    yl = floorl(yf);
+                    errx = abs(xf - xl);
+                    erry = abs(yf - yl);
+                    if(errx < scoreX.at<float>(yl, xl) && erry < scoreY.at<float>(yl, xl)) {
+                        mapX.at<int>(yl, xl) = x;
+                        mapY.at<int>(yl, xl) = y;
+                        scoreX.at<float>(yl, xl) = errx;
+                        scoreY.at<float>(yl, xl) = erry;
+                    }
+                    else {
+                        xl++;
+                        errx = abs(xf - xl);
+                        if(errx < scoreX.at<float>(yl, xl) && erry < scoreY.at<float>(yl, xl)) {
+                            mapX.at<int>(yl, xl) = x;
+                            mapY.at<int>(yl, xl) = y;
+                            scoreX.at<float>(yl, xl) = errx;
+                            scoreY.at<float>(yl, xl) = erry;
+                        }
+                        else {
+                            yl++;
+                            erry = abs(yf - yl);
+                            if(errx < scoreX.at<float>(yl, xl) && erry < scoreY.at<float>(yl, xl)) {
+                                mapX.at<int>(yl, xl) = x;
+                                mapY.at<int>(yl, xl) = y;
+                                scoreX.at<float>(yl, xl) = errx;
+                                scoreY.at<float>(yl, xl) = erry;
+                            }
+                            else {
+                                xl--;
+                                errx = abs(xf - xl);
+                                if(errx < scoreX.at<float>(yl, xl) && erry < scoreY.at<float>(yl, xl)) {
+                                    mapX.at<int>(yl, xl) = x;
+                                    mapY.at<int>(yl, xl) = y;
+                                    scoreX.at<float>(yl, xl) = errx;
+                                    scoreY.at<float>(yl, xl) = erry;
+                                }
+                            }
+                        }
                     }
                 }
-                last_activity[y * x_patches + x] = event_activity[y * x_patches + x];
-                num[y * x_patches + x] = 0;
             }
         }
-
-        return representation_AA;
+        return {mapX, mapY};
     }
 
-    cv::Mat leftImageRepresentation(
-        const cv::Size resolution,
-        const int aaPatchesX,
-        const int aaPatchesY,
-        const int downsampleFactor,
-        const cv::Matx33f cameraMatrix,
-        const vector<float> distortionCoefficients,
-        const int tsDecayMs,
-        vector<int64_t>& lastPosts,
-        vector<int64_t>& lastNegts,
-        dv::EventStore &events)
-    {
-        int64_t recentTime = events[events.size() - 1].timestamp();
-        for(auto ev : events) {
-            if(ev.polarity()) {
-                lastPosts[ev.x() + resolution.width*ev.y()] = ev.timestamp();
-            }
-            else {
-                lastNegts[ev.x() + resolution.width*ev.y()] = ev.timestamp();
-            }
-        }
-        cv::Mat posTSDistorted = cv::Mat(resolution, CV_64FC1);
-        cv::Mat negTSDistorted = cv::Mat(resolution, CV_64FC1);
-        for(size_t i = 0; i < resolution.area(); i++) {
-            posTSDistorted.at<double>(i/resolution.width, i%resolution.width) = exp((1e-3*(lastPosts[i] - recentTime)/tsDecayMs));
-            negTSDistorted.at<double>(i/resolution.width, i%resolution.width) = exp((1e-3*(lastNegts[i] - recentTime)/tsDecayMs));
-        }
-        cv::Mat combinedTSDistorted = posTSDistorted - negTSDistorted;
-        cv::Mat combinedTS;
-        cv::undistort(combinedTSDistorted, combinedTS, cameraMatrix, distortionCoefficients);
+    void updateImageAndTimestamps(
+        const double decay,
+        const double gain,
+        const int width,
+        const cv::Mat& undistortRectifyMap1,
+        const cv::Mat& undistortRectifyMap2,
+        const dv::EventStore& events,
+        cv::Mat& image,
+        vector<int64_t>& timestamps
+    ) {
+        // take every incoming event
+        for(int i = 0; i < events.size(); i++) {
+            auto ev = events[i];
 
-        return combinedTS;
+            // undistort and rectify each individual event
+            int x = undistortRectifyMap1.at<int>(ev.y(), ev.x());
+            int y = undistortRectifyMap2.at<int>(ev.y(), ev.x());
+            double val = image.at<double>(y, x);
+
+            // asynchronous low-pass filter
+            // only update the filter when new events occur
+            if((ev.polarity() && val < 0.9) || (!ev.polarity() && val > 0.1)) {
+                double diff = ev.polarity() ? gain : -gain;
+                // timestamps are in microseconds, decay is in milliseconds
+                double decayed = exp(1e-3*( timestamps[width*y + x] - ev.timestamp() ) / decay) * (val - 0.5);
+                image.at<double>(y, x) = decayed + diff + 0.5;
+                timestamps[width*y + x] = ev.timestamp();
+            }
+        }
+    }
+
+    vector<tuple<int, int>> updateImageAndTimestampsReturnEvents(
+        const double decay,
+        const double gain,
+        const int width,
+        const cv::Mat& undistortRectifyMap1,
+        const cv::Mat& undistortRectifyMap2,
+        const cv::Mat& hotPixelMap,
+        const dv::EventStore& events,
+        cv::Mat& image,
+        vector<int64_t>& timestamps
+    ) {
+        vector<tuple<int, int>> rectifiedEvents;
+        rectifiedEvents.reserve(events.size());
+
+        for(size_t i = 0; i < events.size(); i++) {
+            auto ev = events[i];
+
+            int x = undistortRectifyMap1.at<int>(ev.y(), ev.x());
+            int y = undistortRectifyMap2.at<int>(ev.y(), ev.x());
+
+            // make sure indexing here is correct!
+            if (hotPixelMap.at<uint8_t>(y, x) > 0) {
+                rectifiedEvents.push_back({x, y});
+            }
+
+            double val = image.at<double>(y, x);
+
+            if((ev.polarity() && val < 0.9) || (!ev.polarity() && val > 0.1)) {
+                double diff = ev.polarity() ? gain : -gain;
+                // timestamps are in microseconds, decay is in milliseconds
+                double decayed = exp(1e-3*( timestamps[width*y + x] - ev.timestamp() ) / decay) * (val - 0.5);
+                image.at<double>(y, x) = decayed + diff + 0.5;
+                timestamps[width*y + x] = ev.timestamp();
+            }
+        }
+
+        return rectifiedEvents;
+    }
+
+    void asyncLowPassImageRepresentation(
+        const cv::Size resolution,
+        //const string serial,
+        //const string hotPixelXFile,
+        //const string hotPixelYFile,
+        //const int highPassMicroseconds,
+        const int accumulatorTimeConstant,
+        const double accumulatorGain,
+        //const int sendIntervalMilliseconds,
+        const cv::Mat undistortRectifyMat1,
+        const cv::Mat undistortRectifyMat2,
+        queue<dv::EventStore>& incomingEvents,
+        cv::Mat& image,
+        vector<int64_t>& timestamps
+    ) {
+
+        //dv::noise::BackgroundActivityNoiseFilter highPass(resolution, highPassMicroseconds*1us);
+        //dv::noise::LowPassFilter lowPass(resolution, lowPassHz);
+
         /*
-        cv::Mat image = adaptiveAccumulation(resolution, aaPatchesX, aaPatchesY, events);
-        cv::Mat aa;
-        cv::undistort(image, aa, cameraMatrix, distortionCoefficients);
-
-        vector<dv::Event> dx_events, dy_events;
-        for (size_t i = 0; i < events.size(); i += downsampleFactor)
-        {
-            dv::Event ev = events[i];
-            if (aa.at<uchar>(ev.y(), ev.x()) > 200 && ev.x() > 0 && ev.x() < resolution.width - 1 && ev.y() > 0 && ev.y() < resolution.height - 1)
-            {
-                auto sobel = sobelAtPoint(aa, ev.x(), ev.y());
-                if (abs(get<0>(sobel)) > abs(get<1>(sobel)))
-                {
-                    dx_events.push_back(ev);
-                }
-                else if (abs(get<1>(sobel)) > abs(get<0>(sobel)))
-                {
-                    dy_events.push_back(ev);
-                }
-            }
+        auto hotPixelsX = cnpy::npy_load(hotPixelXFile);
+        auto hotPixelsY = cnpy::npy_load(hotPixelYFile);
+        cv::Mat mask(resolution, CV_8UC1, cv::Scalar(255));
+        for(size_t i = 0; i < hotPixelsX.num_vals; i++) {
+            int x = hotPixelsX.data<int>()[i];
+            int y = hotPixelsY.data<int>()[i];
+            mask.at<uchar>(x, y) = 0;
         }
-
-        vector<cv::Mat> result = tsFuture.get();
-        result.push_back(aa);
-
-        return {result, dx_events, dy_events};
         */
-    }
+        //dv::EventMaskFilter maskFilter(mask);
 
-    cv::Mat imageRepresentation(
-        const cv::Size resolution,
-        const cv::Matx33f cameraMatrix,
-        const vector<float> distortionCoefficients,
-        const int tsDecayMs,
-        vector<int64_t>& lastPosts,
-        vector<int64_t>& lastNegts,
-        dv::EventStore &events)
-    {
-        int64_t recentTime = events[events.size() - 1].timestamp();
-        for(auto ev : events) {
-            if(ev.polarity()) {
-                lastPosts[ev.x() + resolution.width*ev.y()] = ev.timestamp();
-            }
-            else {
-                lastNegts[ev.x() + resolution.width*ev.y()] = ev.timestamp();
+        //dv::EventStore eventBuffer;
+
+        // Initialize an accumulator with some resolution
+        //dv::Accumulator accumulator(resolution);
+
+        // Apply configuration, these values can be modified to taste
+        //accumulator.setMinPotential(0.f);
+        //accumulator.setMaxPotential(1.f);
+        //accumulator.setNeutralPotential(0.5f);
+        //accumulator.setEventContribution(accumulatorGain);
+        //accumulator.setDecayFunction(dv::Accumulator::Decay::EXPONENTIAL);
+        //accumulator.setDecayParam(1e3*accumulatorTimeConstant);
+        //accumulator.setIgnorePolarity(false);
+        //accumulator.setSynchronousDecay(false);
+
+        auto inverted = buildScatterIndex(undistortRectifyMat1, undistortRectifyMat2, resolution.height, resolution.width);
+        cv::Mat redistortRectifyMat1 = get<0>(inverted);
+        cv::Mat redistortRectifyMat2 = get<1>(inverted);
+
+        cout << "Right camera ready!" << endl;
+        sync_point.arrive_and_wait();
+
+        auto lastQPush = chrono::high_resolution_clock::now();
+
+        while (true) {
+            if (!incomingEvents.empty()) {
+                auto rawEvents = incomingEvents.front();
+                incomingEvents.pop();
+                //highPass.accept(*rawEvents);
+                //const auto high = highPass.generateEvents();
+                //lowPass.accept(high);
+                //const auto low = lowPass.generateEvents();
+                //maskFilter.accept(*rawEvents);
+                //const auto masked = maskFilter.generateEvents();
+
+                updateImageAndTimestamps(
+                    accumulatorTimeConstant,
+                    accumulatorGain,
+                    resolution.width,
+                    ref(redistortRectifyMat1),
+                    ref(redistortRectifyMat2),
+                    rawEvents,
+                    image,
+                    timestamps);
+            } else {
+                this_thread::sleep_for(1ms);
             }
         }
-        cv::Mat posTSDistorted = cv::Mat(resolution, CV_64FC1);
-        cv::Mat negTSDistorted = cv::Mat(resolution, CV_64FC1);
-        for(size_t i = 0; i < resolution.area(); i++) {
-            posTSDistorted.at<double>(i/resolution.width, i%resolution.width) = exp((1e-3*(lastPosts[i] - recentTime)/tsDecayMs));
-            negTSDistorted.at<double>(i/resolution.width, i%resolution.width) = exp((1e-3*(lastNegts[i] - recentTime)/tsDecayMs));
-        }
-        cv::Mat combinedTSDistorted = posTSDistorted - negTSDistorted;
-        cv::Mat combinedTS;
-        cv::undistort(combinedTSDistorted, combinedTS, cameraMatrix, distortionCoefficients);
-
-        return combinedTS;
     }
 
-    void leftImageRepresentationLoop(
+    void asyncLowPassImageRepresentationReturnEvents(
         const cv::Size resolution,
-        const int aaPatchesX,
-        const int aaPatchesY,
-        const int downsampleFactor,
-        const int timeSurfaceMilliseconds,
-        const cv::Matx33f &cameraMatrix,
-        const vector<float> &distortionCoefficients,
-        queue<dv::EventStore> &incomingEvents,
-        queue<cv::Mat> &outgoingImages1,
-        queue<cv::Mat> &outgoingImages2)
-    {
+        //const string serial,
+        const string hotPixelXFile,
+        const string hotPixelYFile,
+        //const int highPassMicroseconds,
+        const int accumulatorTimeConstant,
+        const double accumulatorGain,
+        const int sendIntervalMilliseconds,
+        const int maxEventsInBuffer,
+        const cv::Mat undistortRectifyMat1,
+        const cv::Mat undistortRectifyMat2,
+        queue<dv::EventStore>& incomingEvents,
+        queue<vector<tuple<int, int>>>& outgoingEvents,
+        cv::Mat& image,
+        vector<int64_t>& timestamps
+        //queue<vector<dv::IMU>>& outgoingIMU
+    ) {
+        //dv::noise::BackgroundActivityNoiseFilter highPass(resolution, highPassMicroseconds*1us);
+        //dv::noise::LowPassFilter lowPass(resolution, lowPassHz);
 
-        vector<int64_t> lastPositiveTimestamps(resolution.area());
-        vector<int64_t> lastNegativeTimestamps(resolution.area());
+        auto hotPixelsX = cnpy::npy_load(hotPixelXFile);
+        auto hotPixelsY = cnpy::npy_load(hotPixelYFile);
+        cv::Mat hotPixelMap(resolution, CV_8UC1, cv::Scalar(255));
+        for(size_t i = 0; i < hotPixelsX.num_vals; i++) {
+            int x = hotPixelsX.data<int>()[i];
+            int y = hotPixelsY.data<int>()[i];
+            hotPixelMap.at<uint8_t>(x, y) = 0;
+        }
+        //dv::EventMaskFilter maskFilter(mask);
 
-        while (true)
-        {
-            if (!incomingEvents.empty())
-            {
+        vector<tuple<int, int>> eventBuffer(maxEventsInBuffer);
+        int bufferIndex = 0;
+        //vector<dv::IMU> imuBuffer;
+
+        // Initialize an accumulator with some resolution
+        //dv::Accumulator accumulator(resolution);
+
+        // Apply configuration, these values can be modified to taste
+        //accumulator.setMinPotential(0.f);
+        //accumulator.setMaxPotential(1.f);
+        //accumulator.setNeutralPotential(0.5f);
+        //accumulator.setEventContribution(accumulatorGain);
+        //accumulator.setDecayFunction(dv::Accumulator::Decay::EXPONENTIAL);
+        //accumulator.setDecayParam(1e3*accumulatorTimeConstant);
+        //accumulator.setIgnorePolarity(false);
+        //accumulator.setSynchronousDecay(false);
+
+        auto inverted = buildScatterIndex(undistortRectifyMat1, undistortRectifyMat2, resolution.height, resolution.width);
+        cv::Mat redistortRectifyMat1 = get<0>(inverted);
+        cv::Mat redistortRectifyMat2 = get<1>(inverted);
+
+        cout << "Left camera ready!" << endl;
+        sync_point.arrive_and_wait();
+
+        auto lastQPush = chrono::high_resolution_clock::now();
+
+        while (true) {
+            if (!incomingEvents.empty()) {
+                auto rawEvents = incomingEvents.front();
+                incomingEvents.pop();
+                //highPass.accept(*rawEvents);
+                //const auto high = highPass.generateEvents();
+                //lowPass.accept(high);
+                //const auto low = lowPass.generateEvents();
+                //maskFilter.accept(*rawEvents);
+                //const auto masked = maskFilter.generateEvents();
+
+                auto rectifiedEvents = updateImageAndTimestampsReturnEvents(
+                    accumulatorTimeConstant,
+                    accumulatorGain,
+                    resolution.width,
+                    ref(redistortRectifyMat1),
+                    ref(redistortRectifyMat2),
+                    ref(hotPixelMap),
+                    rawEvents,
+                    image,
+                    timestamps);
+
+                for(auto ev : rectifiedEvents) {
+                    eventBuffer[bufferIndex] = ev;
+                    bufferIndex++;
+                    bufferIndex %= maxEventsInBuffer;
+                }
+            } else {
+                this_thread::sleep_for(1ms);
+            }
+
+            /*
+            if (const auto imuBatch = camera->getNextImuBatch()) {
+                imuBuffer.insert(imuBuffer.end(), imuBatch->begin(), imuBatch->end());
+            }
+            */
+
+            auto now = chrono::high_resolution_clock::now();
+            if (now - lastQPush > sendIntervalMilliseconds * 1ms) {
+                outgoingEvents.push(eventBuffer);
+                //eventBuffer = dv::EventStore();
+                //bufferIndex = 0;
+
+                //dv::Frame frame = accumulator.generateFrame();
+                //cv::Mat imageDistorted = frame.image;
+                //cv::Mat image;
+                ////cv::undistort(imageDistorted, image, cameraMatrix, distortionCoeffs);
+                //cv::remap(imageDistorted, image, undistortRectifyMat1, undistortRectifyMat2, cv::INTER_LINEAR);
+                //cv::Mat blurred;
+                //cv::blur(image, blurred, cv::Size(3, 3));
+                //outgoingImages1.push(blurred);
+                //cv::Mat frameToDepth;
+                //blurred.convertTo(frameToDepth, CV_64F);
+                //outgoingImages2.push(frameToDepth);
+                //outgoingIMU.push(imuBuffer);
+                //imuBuffer.clear();
+
+                //sync_point.arrive_and_wait();
+                lastQPush = now;
+            }
+        }
+    }
+
+
+    void basicImageRepresentation(
+        const cv::Size resolution,
+        const string hotPixelXFile,
+        const string hotPixelYFile,
+        const int highPassMicroseconds,
+        const double lowPassHz,
+        const int readCameraMilliseconds,
+        const cv::Mat undistortRectifyMat1,
+        const cv::Mat undistortRectifyMat2,
+        queue<dv::EventStore>& incomingEvents,
+        queue<cv::Mat>& outgoingImages
+    ) {
+
+        // initialize background activity and low-pass filter
+        // low-pass filter compliments the mask filter in filtering out "hot" pixels
+        dv::noise::BackgroundActivityNoiseFilter highPass(resolution, max(1, highPassMicroseconds)*1us);
+        dv::noise::LowPassFilter lowPass(resolution, max(1.0, lowPassHz));
+
+        // initialize a hot pixel filter if the filepaths are given
+        cv::Mat hotPixelMap(resolution, CV_8UC1, cv::Scalar(255));
+        if (hotPixelXFile.size() > 0 && hotPixelXFile.size() > 0) {
+            auto hotPixelsX = cnpy::npy_load(hotPixelXFile);
+            auto hotPixelsY = cnpy::npy_load(hotPixelYFile);
+            for(size_t i = 0; i < hotPixelsX.num_vals; i++) {
+                int x = hotPixelsX.data<int>()[i];
+                int y = hotPixelsY.data<int>()[i];
+                hotPixelMap.at<uchar>(x, y) = 0;
+            }
+        }
+        dv::EventMaskFilter maskFilter(hotPixelMap);
+
+        dv::visualization::EventVisualizer visualizer(resolution);
+        visualizer.setBackgroundColor(dv::visualization::colors::black);
+        visualizer.setPositiveColor(dv::visualization::colors::green);
+        visualizer.setNegativeColor(dv::visualization::colors::blue);
+
+        dv::EventStreamSlicer slicer;
+
+        slicer.doEveryTimeInterval(readCameraMilliseconds*1ms,
+            [
+                &visualizer,
+                &undistortRectifyMat1,
+                &undistortRectifyMat2,
+                &outgoingImages
+            ](const dv::EventStore &events) {
+
+            cv::Mat imageDistorted = visualizer.generateImage(events);
+            cv::Mat image;
+            cv::remap(imageDistorted, image, undistortRectifyMat1, undistortRectifyMat2, cv::INTER_LINEAR);
+
+            outgoingImages.push(image);
+        });
+
+
+        while (true) {
+            if (!incomingEvents.empty()) {
                 auto events = incomingEvents.front();
                 incomingEvents.pop();
 
-                auto image = leftImageRepresentation(
-                    resolution,
-                    aaPatchesX,
-                    aaPatchesY,
-                    downsampleFactor,
-                    cameraMatrix,
-                    distortionCoefficients,
-                    timeSurfaceMilliseconds,
-                    ref(lastPositiveTimestamps),
-                    ref(lastNegativeTimestamps),
-                    events
-                );
-                cv::Mat imageScaled = 127.*image + 128.;
-                cv::Mat imageToRender;
-                imageScaled.convertTo(imageToRender, CV_8UC1);
-                outgoingImages1.push(imageToRender);
-                //outgoingImages2.push(image);
-            }
-            else
-            {
-                this_thread::sleep_for(2ms);
-            }
-        }
-    }
+                if (highPassMicroseconds > 0) {
+                    highPass.accept(events);
+                    events = highPass.generateEvents();
+                }
+                if (lowPassHz > 0) {
+                    lowPass.accept(events);
+                    events = lowPass.generateEvents();
+                }
+                if (hotPixelXFile.size() > 0) {
+                    maskFilter.accept(events);
+                    events = maskFilter.generateEvents();
+                }
+                slicer.accept(events);
 
-    void imageRepresentationLoop(
-        const cv::Size resolution,
-        const int timeSurfaceMilliseconds,
-        const cv::Matx33f &cameraMatrix,
-        const vector<float> &distortionCoefficients,
-        queue<dv::EventStore> &incomingEvents,
-        queue<cv::Mat> &outgoingImages1,
-        queue<cv::Mat> &outgoingImages2)
-    {
-
-        vector<int64_t> lastPositiveTimestamps(resolution.area());
-        vector<int64_t> lastNegativeTimestamps(resolution.area());
-
-        while (true)
-        {
-            if (!incomingEvents.empty())
-            {
-                auto events = incomingEvents.front();
-                incomingEvents.pop();
-
-                cv::Mat image = imageRepresentation(
-                    resolution,
-                    cameraMatrix,
-                    distortionCoefficients,
-                    timeSurfaceMilliseconds,
-                    ref(lastPositiveTimestamps),
-                    ref(lastNegativeTimestamps),
-                    events
-                );
-                cv::Mat imageScaled = 127.*image + 128.;
-                cv::Mat imageToRender;
-                imageScaled.convertTo(imageToRender, CV_8UC1);
-                outgoingImages1.push(imageToRender);
-                outgoingImages2.push(image);
-            }
-            else
-            {
-                this_thread::sleep_for(2ms);
+            } else {
+                this_thread::sleep_for(1ms);
             }
         }
     }
