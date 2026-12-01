@@ -4,6 +4,7 @@ project(Fenrir)
 
 set(OpenCV_FIND_REQUIRED_COMPONENTS core imgproc highgui)
 find_package(Boost REQUIRED COMPONENTS program_options)
+find_package(Eigen3 REQUIRED NO_MODULE)
 find_package(dv-processing REQUIRED)
 find_package(OpenCV REQUIRED COMPONENTS core imgproc highgui viz calib3d)
 find_package(cppzmq REQUIRED)
@@ -47,6 +48,7 @@ add_executable(IMUBias src/printImuBias.cpp)
 target_link_libraries(Viewer PUBLIC
     dv::processing
     ${OpenCV_LIBS}    # Changed from opencv_core
+    Eigen3::Eigen
     cnpy_imported
     Boost::program_options
     cppzmq
@@ -56,6 +58,7 @@ target_link_libraries(Viewer PUBLIC
 target_link_libraries(DepthDemo PUBLIC
     dv::processing
     ${OpenCV_LIBS}    # Changed from opencv_core
+    Eigen3::Eigen
     cnpy_imported
     Boost::program_options
     cppzmq

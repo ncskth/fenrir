@@ -115,10 +115,12 @@ The following should already be installed on the system, but if something breaks
 
 2) libfmt (Might be installable by `apt` or may need to build from source)
 
-3) OpenCV (and `libopencv-viz-dev`)
+3) OpenCV (`sudo apt install libopencv-dev libopencv-viz-dev`)
 
 4) [dv-processing](https://dv-processing.inivation.com/master/installation.html)
 
 5) Boost (`sudo apt install libboost-all-dev`)
 
 6) ZeroMQ (`sudo apt install libzmq3-dev cppzmq-dev`)
+
+7) Eigen (`sudo apt install libeigen3-dev`)

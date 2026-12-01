@@ -7,8 +7,10 @@
 #include <dv-processing/camera/calibration_set.hpp>
 
 #include <opencv2/opencv.hpp>
+#include <Eigen/Dense>
 
 #include <queue>
+#include <cmath>
 #include <iostream>
 #include <string>
 #include <barrier>
@@ -31,7 +33,7 @@ namespace Fenrir {
         const cv::Mat undistortRectifyMat1,
         const cv::Mat undistortRectifyMat2,
         queue<dv::EventStore>& incomingEvents,
-        cv::Mat& image,
+        Eigen::MatrixXd& image,
         vector<int64_t>& timestamps
     );
 
@@ -49,7 +51,7 @@ namespace Fenrir {
         const cv::Mat undistortRectifyMat2,
         queue<dv::EventStore>& incomingEvents,
         queue<vector<tuple<int, int>>>& outgoingEvents,
-        cv::Mat& image,
+        Eigen::MatrixXd& image,
         vector<int64_t>& timestamps
         //queue<vector<dv::IMU>>& outgoingIMU
     );

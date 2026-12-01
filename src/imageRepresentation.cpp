@@ -2,25 +2,25 @@
 
 namespace Fenrir {
 
-    using namespace std::chrono_literals;
+    using namespace chrono_literals;
     using namespace std;
 
     barrier sync_point(2);
 
-    tuple<cv::Mat, cv::Mat> buildScatterIndex(
-        const cv::Mat& undistortRectifyMap1,
-        const cv::Mat& undistortRectifyMap2,
+    tuple<Eigen::MatrixXi, Eigen::MatrixXi> buildScatterIndex(
+        const Eigen::MatrixXf& undistortRectifyMap1,
+        const Eigen::MatrixXf& undistortRectifyMap2,
         const int height, const int width
     ) {
-        cv::Mat mapX(height, width, CV_32SC1);
-        cv::Mat mapY(height, width, CV_32SC1);
-        cv::Mat scoreX = cv::Mat::ones(height, width, CV_32FC1);
-        cv::Mat scoreY = cv::Mat::ones(height, width, CV_32FC1);
+        Eigen::MatrixXi mapX = Eigen::MatrixXi::Zero(height, width);
+        Eigen::MatrixXi mapY = Eigen::MatrixXi::Zero(height, width);
+        Eigen::MatrixXf scoreX = Eigen::MatrixXf::Ones(height, width);
+        Eigen::MatrixXf scoreY = Eigen::MatrixXf::Ones(height, width);
 
         for (int y = 0; y < height; y++) {
             for (int x = 0; x < width; x++) {
-                float xf = undistortRectifyMap1.at<float>(y, x);
-                float yf = undistortRectifyMap2.at<float>(y, x);
+                float xf = undistortRectifyMap1(y, x);
+                float yf = undistortRectifyMap2(y, x);
 
                 long xl = lround(xf);
                 long yl = lround(yf);
@@ -29,51 +29,50 @@ namespace Fenrir {
                 float erry = abs(yf - yl);
 
                 // first check if the nearest integer pixel is the best fit
-                if(errx < scoreX.at<float>(yl, xl) && erry < scoreY.at<float>(yl, xl)) {
-                    mapX.at<int>(yl, xl) = x;
-                    mapY.at<int>(yl, xl) = y;
-                    scoreX.at<float>(yl, xl) = errx;
-                    scoreY.at<float>(yl, xl) = erry;
+                if (errx < scoreX(yl, xl) && erry < scoreY(yl, xl)) {
+                    mapX(yl, xl) = x;
+                    mapY(yl, xl) = y;
+                    scoreX(yl, xl) = errx;
+                    scoreY(yl, xl) = erry;
                 }
                 // otherwise check all four neighbors
                 else {
-                    // technically this is not the most efficient logic, but it doesn't matter
                     xl = floorl(xf);
                     yl = floorl(yf);
                     errx = abs(xf - xl);
                     erry = abs(yf - yl);
-                    if(errx < scoreX.at<float>(yl, xl) && erry < scoreY.at<float>(yl, xl)) {
-                        mapX.at<int>(yl, xl) = x;
-                        mapY.at<int>(yl, xl) = y;
-                        scoreX.at<float>(yl, xl) = errx;
-                        scoreY.at<float>(yl, xl) = erry;
+                    if (errx < scoreX(yl, xl) && erry < scoreY(yl, xl)) {
+                        mapX(yl, xl) = x;
+                        mapY(yl, xl) = y;
+                        scoreX(yl, xl) = errx;
+                        scoreY(yl, xl) = erry;
                     }
                     else {
                         xl++;
                         errx = abs(xf - xl);
-                        if(errx < scoreX.at<float>(yl, xl) && erry < scoreY.at<float>(yl, xl)) {
-                            mapX.at<int>(yl, xl) = x;
-                            mapY.at<int>(yl, xl) = y;
-                            scoreX.at<float>(yl, xl) = errx;
-                            scoreY.at<float>(yl, xl) = erry;
+                        if (errx < scoreX(yl, xl) && erry < scoreY(yl, xl)) {
+                            mapX(yl, xl) = x;
+                            mapY(yl, xl) = y;
+                            scoreX(yl, xl) = errx;
+                            scoreY(yl, xl) = erry;
                         }
                         else {
                             yl++;
                             erry = abs(yf - yl);
-                            if(errx < scoreX.at<float>(yl, xl) && erry < scoreY.at<float>(yl, xl)) {
-                                mapX.at<int>(yl, xl) = x;
-                                mapY.at<int>(yl, xl) = y;
-                                scoreX.at<float>(yl, xl) = errx;
-                                scoreY.at<float>(yl, xl) = erry;
+                            if (errx < scoreX(yl, xl) && erry < scoreY(yl, xl)) {
+                                mapX(yl, xl) = x;
+                                mapY(yl, xl) = y;
+                                scoreX(yl, xl) = errx;
+                                scoreY(yl, xl) = erry;
                             }
                             else {
                                 xl--;
                                 errx = abs(xf - xl);
-                                if(errx < scoreX.at<float>(yl, xl) && erry < scoreY.at<float>(yl, xl)) {
-                                    mapX.at<int>(yl, xl) = x;
-                                    mapY.at<int>(yl, xl) = y;
-                                    scoreX.at<float>(yl, xl) = errx;
-                                    scoreY.at<float>(yl, xl) = erry;
+                                if (errx < scoreX(yl, xl) && erry < scoreY(yl, xl)) {
+                                    mapX(yl, xl) = x;
+                                    mapY(yl, xl) = y;
+                                    scoreX(yl, xl) = errx;
+                                    scoreY(yl, xl) = erry;
                                 }
                             }
                         }
@@ -88,29 +87,29 @@ namespace Fenrir {
         const double decay,
         const double gain,
         const int width,
-        const cv::Mat& undistortRectifyMap1,
-        const cv::Mat& undistortRectifyMap2,
+        const Eigen::MatrixXi& undistortRectifyMap1,
+        const Eigen::MatrixXi& undistortRectifyMap2,
         const dv::EventStore& events,
-        cv::Mat& image,
+        Eigen::MatrixXd& image,
         vector<int64_t>& timestamps
     ) {
         // take every incoming event
-        for(int i = 0; i < events.size(); i++) {
+        for (int i = 0; i < events.size(); i++) {
             auto ev = events[i];
 
             // undistort and rectify each individual event
-            int x = undistortRectifyMap1.at<int>(ev.y(), ev.x());
-            int y = undistortRectifyMap2.at<int>(ev.y(), ev.x());
-            double val = image.at<double>(y, x);
+            int x = undistortRectifyMap1(ev.y(), ev.x());
+            int y = undistortRectifyMap2(ev.y(), ev.x());
+            double val = image(y, x);
 
             // asynchronous low-pass filter
             // only update the filter when new events occur
-            if((ev.polarity() && val < 0.9) || (!ev.polarity() && val > 0.1)) {
+            if ((ev.polarity() && val < 0.9) || (!ev.polarity() && val > 0.1)) {
                 double diff = ev.polarity() ? gain : -gain;
                 // timestamps are in microseconds, decay is in milliseconds
-                double decayed = exp(1e-3*( timestamps[width*y + x] - ev.timestamp() ) / decay) * (val - 0.5);
-                image.at<double>(y, x) = decayed + diff + 0.5;
-                timestamps[width*y + x] = ev.timestamp();
+                double decayed = exp(1e-3 * (timestamps[width * y + x] - ev.timestamp()) / decay) * (val - 0.5);
+                image(y, x) = decayed + diff + 0.5;
+                timestamps[width * y + x] = ev.timestamp();
             }
         }
     }
@@ -119,35 +118,35 @@ namespace Fenrir {
         const double decay,
         const double gain,
         const int width,
-        const cv::Mat& undistortRectifyMap1,
-        const cv::Mat& undistortRectifyMap2,
-        const cv::Mat& hotPixelMap,
+        const Eigen::MatrixXi& undistortRectifyMap1,
+        const Eigen::MatrixXi& undistortRectifyMap2,
+        const Eigen::Matrix<uint8_t, Eigen::Dynamic, Eigen::Dynamic>& hotPixelMap,
         const dv::EventStore& events,
-        cv::Mat& image,
+        Eigen::MatrixXd& image,
         vector<int64_t>& timestamps
     ) {
         vector<tuple<int, int>> rectifiedEvents;
         rectifiedEvents.reserve(events.size());
 
-        for(size_t i = 0; i < events.size(); i++) {
+        for (size_t i = 0; i < events.size(); i++) {
             auto ev = events[i];
 
-            int x = undistortRectifyMap1.at<int>(ev.y(), ev.x());
-            int y = undistortRectifyMap2.at<int>(ev.y(), ev.x());
+            int x = undistortRectifyMap1(ev.y(), ev.x());
+            int y = undistortRectifyMap2(ev.y(), ev.x());
 
             // make sure indexing here is correct!
-            if (hotPixelMap.at<uint8_t>(y, x) > 0) {
+            if (hotPixelMap(y, x) > 0) {
                 rectifiedEvents.push_back({x, y});
             }
 
-            double val = image.at<double>(y, x);
+            double val = image(y, x);
 
-            if((ev.polarity() && val < 0.9) || (!ev.polarity() && val > 0.1)) {
+            if ((ev.polarity() && val < 0.9) || (!ev.polarity() && val > 0.1)) {
                 double diff = ev.polarity() ? gain : -gain;
                 // timestamps are in microseconds, decay is in milliseconds
-                double decayed = exp(1e-3*( timestamps[width*y + x] - ev.timestamp() ) / decay) * (val - 0.5);
-                image.at<double>(y, x) = decayed + diff + 0.5;
-                timestamps[width*y + x] = ev.timestamp();
+                double decayed = exp(1e-3 * (timestamps[width * y + x] - ev.timestamp()) / decay) * (val - 0.5);
+                image(y, x) = decayed + diff + 0.5;
+                timestamps[width * y + x] = ev.timestamp();
             }
         }
 
@@ -166,7 +165,7 @@ namespace Fenrir {
         const cv::Mat undistortRectifyMat1,
         const cv::Mat undistortRectifyMat2,
         queue<dv::EventStore>& incomingEvents,
-        cv::Mat& image,
+        Eigen::MatrixXd& image,
         vector<int64_t>& timestamps
     ) {
 
@@ -200,14 +199,17 @@ namespace Fenrir {
         //accumulator.setIgnorePolarity(false);
         //accumulator.setSynchronousDecay(false);
 
-        auto inverted = buildScatterIndex(undistortRectifyMat1, undistortRectifyMat2, resolution.height, resolution.width);
-        cv::Mat redistortRectifyMat1 = get<0>(inverted);
-        cv::Mat redistortRectifyMat2 = get<1>(inverted);
+        Eigen::MatrixXf map1, map2;
+        cv::cv2eigen(undistortRectifyMat1, map1);
+        cv::cv2eigen(undistortRectifyMat2, map2);
+        auto inverted = buildScatterIndex(map1, map2, resolution.height, resolution.width);
+        Eigen::MatrixXi redistortRectifyMat1 = get<0>(inverted);
+        Eigen::MatrixXi redistortRectifyMat2 = get<1>(inverted);
 
-        cout << "Right camera ready!" << endl;
-        sync_point.arrive_and_wait();
+        //cout << "Image representation ready!" << endl;
+        //sync_point.arrive_and_wait();
 
-        auto lastQPush = chrono::high_resolution_clock::now();
+        //auto lastQPush = chrono::high_resolution_clock::now();
 
         while (true) {
             if (!incomingEvents.empty()) {
@@ -249,7 +251,7 @@ namespace Fenrir {
         const cv::Mat undistortRectifyMat2,
         queue<dv::EventStore>& incomingEvents,
         queue<vector<tuple<int, int>>>& outgoingEvents,
-        cv::Mat& image,
+        Eigen::MatrixXd& image,
         vector<int64_t>& timestamps
         //queue<vector<dv::IMU>>& outgoingIMU
     ) {
@@ -258,11 +260,12 @@ namespace Fenrir {
 
         auto hotPixelsX = cnpy::npy_load(hotPixelXFile);
         auto hotPixelsY = cnpy::npy_load(hotPixelYFile);
-        cv::Mat hotPixelMap(resolution, CV_8UC1, cv::Scalar(255));
+        Eigen::Matrix<uint8_t, Eigen::Dynamic, Eigen::Dynamic> hotPixelMap =
+            Eigen::Matrix<uint8_t, Eigen::Dynamic, Eigen::Dynamic>::Ones(resolution.height, resolution.width);
         for(size_t i = 0; i < hotPixelsX.num_vals; i++) {
             int x = hotPixelsX.data<int>()[i];
             int y = hotPixelsY.data<int>()[i];
-            hotPixelMap.at<uint8_t>(x, y) = 0;
+            hotPixelMap(x, y) = 0;
         }
         //dv::EventMaskFilter maskFilter(mask);
 
@@ -283,12 +286,15 @@ namespace Fenrir {
         //accumulator.setIgnorePolarity(false);
         //accumulator.setSynchronousDecay(false);
 
-        auto inverted = buildScatterIndex(undistortRectifyMat1, undistortRectifyMat2, resolution.height, resolution.width);
-        cv::Mat redistortRectifyMat1 = get<0>(inverted);
-        cv::Mat redistortRectifyMat2 = get<1>(inverted);
+        Eigen::MatrixXf map1, map2;
+        cv::cv2eigen(undistortRectifyMat1, map1);
+        cv::cv2eigen(undistortRectifyMat2, map2);
+        auto inverted = buildScatterIndex(map1, map2, resolution.height, resolution.width);
+        Eigen::MatrixXi redistortRectifyMat1 = get<0>(inverted);
+        Eigen::MatrixXi redistortRectifyMat2 = get<1>(inverted);
 
-        cout << "Left camera ready!" << endl;
-        sync_point.arrive_and_wait();
+        //cout << "Left camera ready!" << endl;
+        //sync_point.arrive_and_wait();
 
         auto lastQPush = chrono::high_resolution_clock::now();
 

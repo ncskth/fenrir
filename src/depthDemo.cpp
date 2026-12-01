@@ -9,6 +9,8 @@
 
 #include <boost/program_options.hpp>
 
+#include <Eigen/Dense>
+
 #include <cnpy.h>
 
 #include <iostream>
@@ -98,8 +100,10 @@ int main(int argc, char* argv[])
     //queue<cv::Mat> velocityVisQueue;
     queue<vector<StereoBlockMatch>> depthEstimateQueue;
 
-    cv::Mat leftImage = 0.5*cv::Mat::ones(calibData.height, calibData.width, CV_64FC1);
-    cv::Mat rightImage = 0.5*cv::Mat::ones(calibData.height, calibData.width, CV_64FC1);
+    Eigen::MatrixXd leftImage = 0.5 *
+        Eigen::MatrixXd::Ones(calibData.height, calibData.width);
+    Eigen::MatrixXd rightImage = 0.5 *
+        Eigen::MatrixXd::Ones(calibData.height, calibData.width);
     vector<int64_t> leftTimestamps(calibData.resolution.area());
     vector<int64_t> rightTimestamps(calibData.resolution.area());
     for(int i = 0; i < calibData.resolution.area(); i++) {
@@ -168,10 +172,8 @@ int main(int argc, char* argv[])
         sbmNumThreads,
         minBlockVariance,
         minBlockCorrelation,
-        calibData.resolution,
         sbmHalfBlockWidth,
         sbmHalfBlockHeight,
-        sbmEventDownsampling,
         sbmSearchBound,
         ref(leftEventsToDepth),
         ref(leftImage),
@@ -198,8 +200,14 @@ int main(int argc, char* argv[])
                 auto depthResults = depthEstimateQueue.front();
                 depthEstimateQueue.pop();
 
-                cv::Mat leftImageToRender = 255*leftImage;
-                cv::Mat rightImageToRender = 255*rightImage;
+                // convert to opencv
+                cv::Mat leftImageToRender, rightImageToRender;
+                cv::eigen2cv(leftImage, leftImageToRender);
+                cv::eigen2cv(rightImage, rightImageToRender);
+
+                //convert to u8
+                leftImageToRender = 255*leftImageToRender;
+                rightImageToRender = 255*rightImageToRender;
                 cv::Mat leftImageU8, rightImageU8;
                 leftImageToRender.convertTo(leftImageU8, CV_8UC1);
                 rightImageToRender.convertTo(rightImageU8, CV_8UC1);
@@ -236,8 +244,14 @@ int main(int argc, char* argv[])
                 auto depthResults = depthEstimateQueue.front();
                 depthEstimateQueue.pop();
 
-                cv::Mat leftImageToRender = 255*leftImage;
-                cv::Mat rightImageToRender = 255*rightImage;
+                // convert to opencv
+                cv::Mat leftImageToRender, rightImageToRender;
+                cv::eigen2cv(leftImage, leftImageToRender);
+                cv::eigen2cv(rightImage, rightImageToRender);
+
+                //convert to u8
+                leftImageToRender = 255*leftImageToRender;
+                rightImageToRender = 255*rightImageToRender;
                 cv::Mat leftImageU8, rightImageU8;
                 leftImageToRender.convertTo(leftImageU8, CV_8UC1);
                 rightImageToRender.convertTo(rightImageU8, CV_8UC1);
