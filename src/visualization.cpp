@@ -19,7 +19,8 @@ namespace Fenrir {
 
     cv::Mat drawDepthFrame(
         const vector<StereoBlockMatch>& disparityMeasurements,
-        int searchBound
+        int searchStart,
+        int searchStop
     ) {
         const int H = 480, W = 640;
         cv::Mat result = cv::Mat::zeros(H, W, CV_8UC3);
@@ -32,8 +33,8 @@ namespace Fenrir {
         // Build float HSV, then convert once.
         cv::Mat hsvImg((int)(n), 1, CV_8UC3);
         for (size_t i = 0; i < n; ++i) {
-            double d = (double)disparityMeasurements[i].pixelDisparity;
-            float h = (uint8_t)(120.0 * (d / searchBound));
+            double d = (double)(disparityMeasurements[i].pixelDisparity - searchStart);
+            float h = (uint8_t)(120.0 * (d / (searchStop - searchStart)));
             hsvImg.at<cv::Vec3b>((int)(i), 0) = cv::Vec3b(h, 255, 255);
         }
 
@@ -58,7 +59,12 @@ namespace Fenrir {
         return result;
     }
 
-    cv::Mat drawDepthColorKey(double focalLength, double baseline, int sbmSearchBound) {
+    cv::Mat drawDepthColorKey(
+        double focalLength,
+        double baseline,
+        int sbmSearchStart,
+        int sbmSearchStop
+    ) {
         // Create key image (vertical color bar)
         int height = 480;
         int width = 200;
@@ -88,10 +94,10 @@ namespace Fenrir {
         int numTicks = 5;
         for(int i = numTicks - 1; i >= 0; i--) {
             // Disparity from 2 to sbmSearchBound
-            float disp = 10.0f + (float)i / (numTicks - 1) * (sbmSearchBound - 20);
-            float depth = focalLength * baseline / disp;
+            float disp = (float)sbmSearchStart + 10.0f + (float)i / (numTicks - 1) * (sbmSearchStop - sbmSearchStart - 20);
+            float depth = abs(focalLength * baseline / disp);
 
-            int y = (int)((disp / sbmSearchBound) * height);
+            int y = (int)(((disp - sbmSearchStart) / (sbmSearchStop - sbmSearchStart)) * height);
             if(y < 0) y = 0;
             if(y >= height) y = height - 1;
 
@@ -116,14 +122,19 @@ namespace Fenrir {
     }
 
     void updateDepthDemoFrame(
-        int sbmSearchBound,
+        int sbmSearchStart,
+        int sbmSearchStop,
         vector<StereoBlockMatch>& depthResults,
         cv::Mat& leftImage,
         cv::Mat& rightImage,
         cv::Mat& image
     ) {
         // render depth estimation results
-        cv::Mat depthRender = drawDepthFrame(depthResults, sbmSearchBound);
+        cv::Mat depthRender = drawDepthFrame(
+            depthResults,
+            sbmSearchStart,
+            sbmSearchStop
+        );
         cv::Rect roi(0, 0, 640, 480);
         depthRender.copyTo(image(roi));
 

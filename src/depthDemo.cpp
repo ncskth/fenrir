@@ -49,12 +49,14 @@ int main(int argc, char* argv[])
     int sbmHalfBlockWidth;
     int sbmHalfBlockHeight;
     int sbmNumThreads;
-    int sbmSearchBound;
+    int sbmSearchStart;
+    int sbmSearchStop;
 
     po::options_description desc("Allowed options");
     desc.add_options()
         ("calibration-json", po::value<std::string>(&calibJSONPath), "Camera calibration file written in JSON according to inivation standards")
         ("hot-pixels-dir", po::value<std::string>(&hotPixelsDir), "In which directory to find numpy files describing which camera pixels are hot")
+        ("client-addr", po::value<std::string>(&clientAddr), "Address of of the visualization client to create a TCP connection with")
         ("read-camera-ms", po::value<int>(&readCameraMilliseconds)->default_value(100), "Interval in milliseconds in which buffered data from the camera is sent to the rest of the system")
         ("event-accumulator-ms", po::value<int>(&eventAccumulatorMilliseconds)->default_value(1000), "Decay constant of the event accumulator in milliseconds")
         ("event-accumulator-gain", po::value<double>(&eventAccumulatorGain)->default_value(0.15), "Contribution of individual events to the accumulator")
@@ -65,7 +67,8 @@ int main(int argc, char* argv[])
         ("sbm-half-block-width", po::value<int>(&sbmHalfBlockWidth)->default_value(24), "Block width used in SBM minus 1 divided by two.")
         ("sbm-half-block-height", po::value<int>(&sbmHalfBlockHeight)->default_value(6), "Block height used in SBM minus 1 divided by two.")
         ("sbm-num-threads", po::value<int>(&sbmNumThreads)->default_value(1), "Number of threads used for SBM.")
-        ("sbm-search-bound", po::value<int>(&sbmSearchBound)->default_value(100), "Matching a block from the left camera will check at most this many blocks from the right camera.");
+        ("sbm-search-start", po::value<int>(&sbmSearchStart)->default_value(0), "Block matching will start at this pixel disparity")
+        ("sbm-search-stop", po::value<int>(&sbmSearchStop)->default_value(100), "Block matching will end at this pixel disparity");
 
     po::variables_map vm;
     po::store(po::parse_command_line(argc, argv, desc), vm);
@@ -83,7 +86,8 @@ int main(int argc, char* argv[])
     cout << "SBM half block width: " << sbmHalfBlockWidth << endl;
     cout << "SBM half block height: " << sbmHalfBlockHeight << endl;
     cout << "SBM number of threads: " << sbmNumThreads << endl;
-    cout << "SBM search bound: " << sbmSearchBound << endl;
+    cout << "SBM search start: " << sbmSearchStart << endl;
+    cout << "SBM search stop: " << sbmSearchStop << endl;
 
     CalibData calibData = loadCalibData(calibJSONPath);
 
@@ -174,7 +178,8 @@ int main(int argc, char* argv[])
         minBlockCorrelation,
         sbmHalfBlockWidth,
         sbmHalfBlockHeight,
-        sbmSearchBound,
+        sbmSearchStart,
+        sbmSearchStop,
         ref(leftEventsToDepth),
         ref(leftImage),
         ref(rightImage),
@@ -188,7 +193,8 @@ int main(int argc, char* argv[])
         cv::Mat depthColorKey = drawDepthColorKey(
             calibData.focalLength,
             calibData.baseline,
-            sbmSearchBound
+            sbmSearchStart,
+            sbmSearchStop
         );
         cv::Mat image = cv::Mat::zeros(960, 1280, CV_8UC3);
         // Place the color key at [0:480, 640:840].
@@ -213,7 +219,8 @@ int main(int argc, char* argv[])
                 rightImageToRender.convertTo(rightImageU8, CV_8UC1);
 
                 updateDepthDemoFrame(
-                    sbmSearchBound,
+                    sbmSearchStart,
+                    sbmSearchStop,
                     depthResults,
                     leftImageU8,
                     rightImageU8,

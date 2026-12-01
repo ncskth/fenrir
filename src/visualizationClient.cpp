@@ -17,7 +17,8 @@ int depthDemoMain(
     string videoName,
     bool recordVideo,
     int fps,
-    int sbmSearchBound
+    int sbmSearchStart,
+    int sbmSearchStop
 ) {
 
     if (calibJSONPath.empty()) {
@@ -35,7 +36,8 @@ int depthDemoMain(
     cv::Mat depthColorKey = drawDepthColorKey(
         calibData.focalLength,
         calibData.baseline,
-        sbmSearchBound
+        sbmSearchStart,
+        sbmSearchStop
     );
     cv::Mat image = cv::Mat::zeros(960, 1280, CV_8UC3);
     // Place the color key at [0:480, 640:840].
@@ -47,7 +49,8 @@ int depthDemoMain(
         try {
             RecvResult r = receiver.receiveFullDepthFrame();
             updateDepthDemoFrame(
-                sbmSearchBound,
+                sbmSearchStart,
+                sbmSearchStop,
                 r.disparityEvents,
                 r.leftImage,
                 r.rightImage,
@@ -100,14 +103,16 @@ int main(int argc, char* argv[]) {
     string calibJSONPath = "";
     string videoName = "";
     int fps = 10;
-    int sbmSearchBound = 200;
+    int sbmSearchStart = 100;
+    int sbmSearchStop = 200;
 
     po::options_description desc("Allowed options");
     desc.add_options()
         ("calibration-json", po::value<string>(&calibJSONPath), "Camera calibration file written in JSON according to inivation standards")
         ("video-filename", po::value<string>(&videoName)->default_value(""), "Filename for video recording. Don't record video if not provided")
-        ("fps", po::value<int>(&fps), "Default frame rate of recorded video");
-        ("sbm-search-bound", po::value<int>(&sbmSearchBound), "Matching a block from the left camera will check at most this many blocks from the right camera.");
+        ("fps", po::value<int>(&fps), "Default frame rate of recorded video")
+        ("sbm-search-start", po::value<int>(&sbmSearchStart), "Matching a block from the left camera will check at most this many blocks from the right camera.");
+        ("sbm-search-stop", po::value<int>(&sbmSearchStop), "Matching a block from the left camera will check at most this many blocks from the right camera.");
 
     po::variables_map vm;
     po::store(po::parse_command_line(argc, argv, desc), vm);
@@ -120,6 +125,7 @@ int main(int argc, char* argv[]) {
         videoName,
         recordVideo,
         fps,
-        sbmSearchBound
+        sbmSearchStart,
+        sbmSearchStop
     );
 }

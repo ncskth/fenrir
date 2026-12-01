@@ -3,13 +3,22 @@
 namespace Fenrir {
     using namespace std;
 
-    cv::Mat drawDepthFrame(const vector<StereoBlockMatch>& disparityMeasurements,
-                        int searchBound);
+    cv::Mat drawDepthFrame(
+        const vector<StereoBlockMatch>& disparityMeasurements,
+        int searchStart,
+        int searchStop
+    );
 
-    cv::Mat drawDepthColorKey(double focalLength, double baseline, int sbmSearchBound);
+    cv::Mat drawDepthColorKey(
+        double focalLength,
+        double baseline,
+        int sbmSearchStart,
+        int sbmSearchStop
+    );
 
     void updateDepthDemoFrame(
-        int sbmSearchBound,
+        int sbmSearchStart,
+        int sbmSearchStop,
         vector<StereoBlockMatch>& depthResults,
         cv::Mat& leftImage,
         cv::Mat& rightImage,

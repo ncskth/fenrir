@@ -2,7 +2,7 @@
 
 namespace Fenrir
 {
-    using namespace std::chrono_literals;
+    using namespace chrono_literals;
     using namespace std;
 
     tuple<Eigen::MatrixXd, Eigen::MatrixXd> edgeKernels(int width) {
@@ -48,7 +48,8 @@ namespace Fenrir
         const double minCorrelation,
         const int halfBlockWidth,
         const int halfBlockHeight,
-        const int searchBound,
+        const int searchStart,
+        const int searchStop,
         const int centerX,
         const int centerY,
         const Eigen::MatrixXd& kernelx,
@@ -96,7 +97,7 @@ namespace Fenrir
                 leftSumSq += val * val;
             }
         }
-        const double leftMean = leftSum / blockArea;
+        //const double leftMean = leftSum / blockArea;
         const double leftVariance = (leftSumSq - leftSum * leftSum / blockArea) / (blockArea - 1);
 
         if (leftVariance < minVariance)
@@ -104,7 +105,7 @@ namespace Fenrir
             return {centerX, centerY, -1};
         }
 
-        const int maxDisparity = std::min(searchBound, leftX + 1);
+        const int maxDisparity = min(searchStop, leftX + 1);
         if (maxDisparity < 0)
         {
             return {centerX, centerY, -1};
@@ -118,7 +119,7 @@ namespace Fenrir
             for (int x = 0; x < blockWidth; x++)
             {
                 const double lv = leftPatch(y, x);
-                const double rv = rightImage(topY + y, leftX + x);
+                const double rv = rightImage(topY + y, leftX + x - searchStart);
                 rightSum += rv;
                 rightSumSq += rv * rv;
                 sumXY += lv * rv;
@@ -133,11 +134,11 @@ namespace Fenrir
 
         if (variance > minVariance)
         {
-            const double correlation = covariance / std::sqrt(leftVariance * variance);
+            const double correlation = covariance / sqrt(leftVariance * variance);
             if (correlation > bestCorrelation)
             {
                 bestCorrelation = correlation;
-                pixelDisparity = 0;
+                pixelDisparity = searchStart;
             }
         }
 
@@ -145,13 +146,13 @@ namespace Fenrir
         double lastColSum = 0, lastColSqSum = 0;
         for (int y = 0; y < blockHeight; y++)
         {
-            const double val = rightImage(topY + y, leftX + blockWidth - 1);
+            const double val = rightImage(topY + y, leftX - searchStart + blockWidth - 1);
             lastColSum += val;
             lastColSqSum += val * val;
         }
 
         // Search disparities
-        for (int disparity = 1; disparity <= maxDisparity; disparity++)
+        for (int disparity = searchStart + 1; disparity <= maxDisparity; disparity++)
         {
             const int rightX = leftX - disparity;
             if (rightX < 0 || rightX + blockWidth > rightImage.cols())
@@ -197,7 +198,7 @@ namespace Fenrir
 
             if (variance > minVariance)
             {
-                const double correlation = covariance / std::sqrt(leftVariance * variance);
+                const double correlation = covariance / sqrt(leftVariance * variance);
                 if (correlation > bestCorrelation)
                 {
                     bestCorrelation = correlation;
@@ -215,7 +216,8 @@ namespace Fenrir
         const double minCorrelation,
         const int halfBlockWidth,
         const int halfBlockHeight,
-        const int searchBound,
+        const int searchStart,
+        const int searchStop,
         const Eigen::MatrixXd& kernelx,
         const Eigen::MatrixXd& kernely,
         const Eigen::MatrixXd& leftImage,
@@ -235,7 +237,8 @@ namespace Fenrir
                 minCorrelation,
                 halfBlockWidth,
                 halfBlockHeight,
-                searchBound,
+                searchStart,
+                searchStop,
                 get<0>(centers[i]),
                 get<1>(centers[i]),
                 kernelx,
@@ -253,7 +256,8 @@ namespace Fenrir
         const double minCorrelation,
         const int halfBlockWidth,
         const int halfBlockHeight,
-        const int searchBound,
+        const int searchStart,
+        const int searchStop,
         const Eigen::MatrixXd& kernelx,
         const Eigen::MatrixXd& kernely,
         const Eigen::MatrixXd& leftImage,
@@ -272,20 +276,27 @@ namespace Fenrir
         {
             int start = blocksPerThread * i;
             int end = min((int)numBlocks, blocksPerThread * (i + 1));
-            futures.push_back(async(launch::async, [&]
-                                    { return stereoBlockMatchingSequential(
-                                          minVariance,
-                                          minCorrelation,
-                                          halfBlockWidth,
-                                          halfBlockHeight,
-                                          searchBound,
-                                          kernelx,
-                                          kernely,
-                                          leftImage,
-                                          rightImage,
-                                          centers,
-                                          start,
-                                          end); }));
+            futures.push_back(
+                async(launch::async, [&]
+                    {
+                        return stereoBlockMatchingSequential(
+                            minVariance,
+                            minCorrelation,
+                            halfBlockWidth,
+                            halfBlockHeight,
+                            searchStart,
+                            searchStop,
+                            kernelx,
+                            kernely,
+                            leftImage,
+                            rightImage,
+                            centers,
+                            start,
+                            end
+                        );
+                    }
+                )
+            );
         }
 
         for (int i = 0; i < numThreads; i++)
@@ -303,7 +314,8 @@ namespace Fenrir
         const double minCorrelation,
         const int halfBlockWidth,
         const int halfBlockHeight,
-        const int searchBound,
+        const int searchStart,
+        const int searchStop,
         queue<vector<tuple<int, int>>> &incomingLeftEvents,
         Eigen::MatrixXd &leftImage,
         Eigen::MatrixXd &rightImage,
@@ -327,7 +339,8 @@ namespace Fenrir
                     minCorrelation,
                     halfBlockWidth,
                     halfBlockHeight,
-                    searchBound,
+                    searchStart,
+                    searchStop,
                     ref(kernelx),
                     ref(kernely),
                     ref(leftImage),
