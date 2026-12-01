@@ -18,18 +18,13 @@
 
 #include <cnpy.h>
 
-namespace Fenrir {
+namespace FenrirEyes {
     using namespace std;
 
     void asyncLowPassImageRepresentation(
         const cv::Size resolution,
-        //const string serial,
-        //const string hotPixelXFile,
-        //const string hotPixelYFile,
-        //const int highPassMicroseconds,
-        const int accumulatorTimeConstant,
-        const double accumulatorGain,
-        //const int sendIntervalMilliseconds,
+        const int decay,
+        const double gain,
         const cv::Mat undistortRectifyMat1,
         const cv::Mat undistortRectifyMat2,
         queue<dv::EventStore>& incomingEvents,
@@ -39,12 +34,11 @@ namespace Fenrir {
 
     void asyncLowPassImageRepresentationReturnEvents(
         const cv::Size resolution,
-        //const string serial,
         const string hotPixelXFile,
         const string hotPixelYFile,
-        //const int highPassMicroseconds,
-        const int accumulatorTimeConstant,
-        const double accumulatorGain,
+        const int eventDownsampling,
+        const int decay,
+        const double gain,
         const int sendIntervalMilliseconds,
         const int maxEventsInBuffer,
         const cv::Mat undistortRectifyMat1,
@@ -53,7 +47,6 @@ namespace Fenrir {
         queue<vector<tuple<int, int>>>& outgoingEvents,
         Eigen::MatrixXd& image,
         vector<int64_t>& timestamps
-        //queue<vector<dv::IMU>>& outgoingIMU
     );
 
     void basicImageRepresentation(

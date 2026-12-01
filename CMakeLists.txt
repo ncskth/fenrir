@@ -1,6 +1,6 @@
 set(CMAKE_CXX_COMPILER "/usr/bin/g++-13")
 cmake_minimum_required(VERSION 3.10)
-project(Fenrir)
+project(FenrirEyes)
 
 set(OpenCV_FIND_REQUIRED_COMPONENTS core imgproc highgui)
 find_package(Boost REQUIRED COMPONENTS program_options)
@@ -24,6 +24,13 @@ else()
     message(FATAL_ERROR "cnpy not found")
 endif()
 
+add_library(FenrirEyes
+    src/calibData.cpp
+    src/cameraCapture.cpp
+    src/imageRepresentation.cpp
+    src/disparityEstimation.cpp)
+target_include_directories(FenrirEyes PRIVATE include)
+
 add_executable(Viewer src/viewer.cpp
     src/calibData.cpp
     src/cameraCapture.cpp
@@ -44,6 +51,15 @@ add_executable(VisClient src/visualizationClient.cpp
 target_include_directories(VisClient PRIVATE include)
 
 add_executable(IMUBias src/printImuBias.cpp)
+
+target_link_libraries(FenrirEyes PUBLIC
+    dv::processing
+    ${OpenCV_LIBS}    # Changed from opencv_core
+    Eigen3::Eigen
+    cnpy_imported
+    Boost::program_options
+    fmt::fmt
+)
 
 target_link_libraries(Viewer PUBLIC
     dv::processing

@@ -16,7 +16,7 @@
 
 #include <cnpy.h>
 
-namespace Fenrir {
+namespace FenrirEyes {
     using namespace std;
 
     void cameraCapture(

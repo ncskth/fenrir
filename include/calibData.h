@@ -7,7 +7,7 @@
 #include <opencv2/highgui.hpp>
 #include <opencv2/calib3d.hpp>
 
-namespace Fenrir {
+namespace FenrirEyes {
     using namespace std;
 
     struct CalibData {

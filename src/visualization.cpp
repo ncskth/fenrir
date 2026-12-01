@@ -13,7 +13,7 @@
 #include <visualization.h>
 #include <disparityEstimation.h>
 
-namespace Fenrir {
+namespace FenrirEyes {
 
     using namespace std;
 

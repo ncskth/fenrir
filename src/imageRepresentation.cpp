@@ -1,6 +1,6 @@
 #include <imageRepresentation.h>
 
-namespace Fenrir {
+namespace FenrirEyes {
 
     using namespace chrono_literals;
     using namespace std;
@@ -83,121 +83,16 @@ namespace Fenrir {
         return {mapX, mapY};
     }
 
-    void updateImageAndTimestamps(
-        const double decay,
-        const double gain,
-        const int width,
-        const Eigen::MatrixXi& undistortRectifyMap1,
-        const Eigen::MatrixXi& undistortRectifyMap2,
-        const dv::EventStore& events,
-        Eigen::MatrixXd& image,
-        vector<int64_t>& timestamps
-    ) {
-        // take every incoming event
-        for (int i = 0; i < events.size(); i++) {
-            auto ev = events[i];
-
-            // undistort and rectify each individual event
-            int x = undistortRectifyMap1(ev.y(), ev.x());
-            int y = undistortRectifyMap2(ev.y(), ev.x());
-            double val = image(y, x);
-
-            // asynchronous low-pass filter
-            // only update the filter when new events occur
-            if ((ev.polarity() && val < 0.9) || (!ev.polarity() && val > 0.1)) {
-                double diff = ev.polarity() ? gain : -gain;
-                // timestamps are in microseconds, decay is in milliseconds
-                double decayed = exp(1e-3 * (timestamps[width * y + x] - ev.timestamp()) / decay) * (val - 0.5);
-                image(y, x) = decayed + diff + 0.5;
-                timestamps[width * y + x] = ev.timestamp();
-            }
-        }
-    }
-
-    vector<tuple<int, int>> updateImageAndTimestampsReturnEvents(
-        const double decay,
-        const double gain,
-        const int width,
-        const Eigen::MatrixXi& undistortRectifyMap1,
-        const Eigen::MatrixXi& undistortRectifyMap2,
-        const Eigen::Matrix<uint8_t, Eigen::Dynamic, Eigen::Dynamic>& hotPixelMap,
-        const dv::EventStore& events,
-        Eigen::MatrixXd& image,
-        vector<int64_t>& timestamps
-    ) {
-        vector<tuple<int, int>> rectifiedEvents;
-        rectifiedEvents.reserve(events.size());
-
-        for (size_t i = 0; i < events.size(); i++) {
-            auto ev = events[i];
-
-            int x = undistortRectifyMap1(ev.y(), ev.x());
-            int y = undistortRectifyMap2(ev.y(), ev.x());
-
-            // make sure indexing here is correct!
-            if (hotPixelMap(y, x) > 0) {
-                rectifiedEvents.push_back({x, y});
-            }
-
-            double val = image(y, x);
-
-            if ((ev.polarity() && val < 0.9) || (!ev.polarity() && val > 0.1)) {
-                double diff = ev.polarity() ? gain : -gain;
-                // timestamps are in microseconds, decay is in milliseconds
-                double decayed = exp(1e-3 * (timestamps[width * y + x] - ev.timestamp()) / decay) * (val - 0.5);
-                image(y, x) = decayed + diff + 0.5;
-                timestamps[width * y + x] = ev.timestamp();
-            }
-        }
-
-        return rectifiedEvents;
-    }
-
     void asyncLowPassImageRepresentation(
         const cv::Size resolution,
-        //const string serial,
-        //const string hotPixelXFile,
-        //const string hotPixelYFile,
-        //const int highPassMicroseconds,
-        const int accumulatorTimeConstant,
-        const double accumulatorGain,
-        //const int sendIntervalMilliseconds,
+        const int decay,
+        const double gain,
         const cv::Mat undistortRectifyMat1,
         const cv::Mat undistortRectifyMat2,
         queue<dv::EventStore>& incomingEvents,
         Eigen::MatrixXd& image,
         vector<int64_t>& timestamps
     ) {
-
-        //dv::noise::BackgroundActivityNoiseFilter highPass(resolution, highPassMicroseconds*1us);
-        //dv::noise::LowPassFilter lowPass(resolution, lowPassHz);
-
-        /*
-        auto hotPixelsX = cnpy::npy_load(hotPixelXFile);
-        auto hotPixelsY = cnpy::npy_load(hotPixelYFile);
-        cv::Mat mask(resolution, CV_8UC1, cv::Scalar(255));
-        for(size_t i = 0; i < hotPixelsX.num_vals; i++) {
-            int x = hotPixelsX.data<int>()[i];
-            int y = hotPixelsY.data<int>()[i];
-            mask.at<uchar>(x, y) = 0;
-        }
-        */
-        //dv::EventMaskFilter maskFilter(mask);
-
-        //dv::EventStore eventBuffer;
-
-        // Initialize an accumulator with some resolution
-        //dv::Accumulator accumulator(resolution);
-
-        // Apply configuration, these values can be modified to taste
-        //accumulator.setMinPotential(0.f);
-        //accumulator.setMaxPotential(1.f);
-        //accumulator.setNeutralPotential(0.5f);
-        //accumulator.setEventContribution(accumulatorGain);
-        //accumulator.setDecayFunction(dv::Accumulator::Decay::EXPONENTIAL);
-        //accumulator.setDecayParam(1e3*accumulatorTimeConstant);
-        //accumulator.setIgnorePolarity(false);
-        //accumulator.setSynchronousDecay(false);
 
         Eigen::MatrixXf map1, map2;
         cv::cv2eigen(undistortRectifyMat1, map1);
@@ -206,31 +101,31 @@ namespace Fenrir {
         Eigen::MatrixXi redistortRectifyMat1 = get<0>(inverted);
         Eigen::MatrixXi redistortRectifyMat2 = get<1>(inverted);
 
-        //cout << "Image representation ready!" << endl;
-        //sync_point.arrive_and_wait();
-
-        //auto lastQPush = chrono::high_resolution_clock::now();
-
         while (true) {
             if (!incomingEvents.empty()) {
-                auto rawEvents = incomingEvents.front();
+                auto events = incomingEvents.front();
                 incomingEvents.pop();
-                //highPass.accept(*rawEvents);
-                //const auto high = highPass.generateEvents();
-                //lowPass.accept(high);
-                //const auto low = lowPass.generateEvents();
-                //maskFilter.accept(*rawEvents);
-                //const auto masked = maskFilter.generateEvents();
 
-                updateImageAndTimestamps(
-                    accumulatorTimeConstant,
-                    accumulatorGain,
-                    resolution.width,
-                    ref(redistortRectifyMat1),
-                    ref(redistortRectifyMat2),
-                    rawEvents,
-                    image,
-                    timestamps);
+                // take every incoming event
+                for (int i = 0; i < events.size(); i++) {
+                    auto ev = events[i];
+
+                    // undistort and rectify each individual event
+                    int x = redistortRectifyMat1(ev.y(), ev.x());
+                    int y = redistortRectifyMat2(ev.y(), ev.x());
+
+                    double val = image(y, x);
+
+                    // asynchronous low-pass filter
+                    // only update the filter when new events occur
+                    if ((ev.polarity() && val < 0.9) || (!ev.polarity() && val > 0.1)) {
+                        double diff = ev.polarity() ? gain : -gain;
+                        // timestamps are in microseconds, decay is in milliseconds
+                        double decayed = exp(1e-3 * (timestamps[resolution.width * y + x] - ev.timestamp()) / decay) * (val - 0.5);
+                        image(y, x) = decayed + diff + 0.5;
+                        timestamps[resolution.width * y + x] = ev.timestamp();
+                    }
+                }
             } else {
                 this_thread::sleep_for(1ms);
             }
@@ -239,12 +134,11 @@ namespace Fenrir {
 
     void asyncLowPassImageRepresentationReturnEvents(
         const cv::Size resolution,
-        //const string serial,
         const string hotPixelXFile,
         const string hotPixelYFile,
-        //const int highPassMicroseconds,
-        const int accumulatorTimeConstant,
-        const double accumulatorGain,
+        const int eventDownsampling,
+        const int decay,
+        const double gain,
         const int sendIntervalMilliseconds,
         const int maxEventsInBuffer,
         const cv::Mat undistortRectifyMat1,
@@ -253,10 +147,7 @@ namespace Fenrir {
         queue<vector<tuple<int, int>>>& outgoingEvents,
         Eigen::MatrixXd& image,
         vector<int64_t>& timestamps
-        //queue<vector<dv::IMU>>& outgoingIMU
     ) {
-        //dv::noise::BackgroundActivityNoiseFilter highPass(resolution, highPassMicroseconds*1us);
-        //dv::noise::LowPassFilter lowPass(resolution, lowPassHz);
 
         auto hotPixelsX = cnpy::npy_load(hotPixelXFile);
         auto hotPixelsY = cnpy::npy_load(hotPixelYFile);
@@ -267,24 +158,12 @@ namespace Fenrir {
             int y = hotPixelsY.data<int>()[i];
             hotPixelMap(x, y) = 0;
         }
-        //dv::EventMaskFilter maskFilter(mask);
 
-        vector<tuple<int, int>> eventBuffer(maxEventsInBuffer);
+        vector<tuple<int, int>> eventBuffer;
+        eventBuffer.reserve(maxEventsInBuffer);
         int bufferIndex = 0;
+        int eventIndex = 0;
         //vector<dv::IMU> imuBuffer;
-
-        // Initialize an accumulator with some resolution
-        //dv::Accumulator accumulator(resolution);
-
-        // Apply configuration, these values can be modified to taste
-        //accumulator.setMinPotential(0.f);
-        //accumulator.setMaxPotential(1.f);
-        //accumulator.setNeutralPotential(0.5f);
-        //accumulator.setEventContribution(accumulatorGain);
-        //accumulator.setDecayFunction(dv::Accumulator::Decay::EXPONENTIAL);
-        //accumulator.setDecayParam(1e3*accumulatorTimeConstant);
-        //accumulator.setIgnorePolarity(false);
-        //accumulator.setSynchronousDecay(false);
 
         Eigen::MatrixXf map1, map2;
         cv::cv2eigen(undistortRectifyMat1, map1);
@@ -293,37 +172,46 @@ namespace Fenrir {
         Eigen::MatrixXi redistortRectifyMat1 = get<0>(inverted);
         Eigen::MatrixXi redistortRectifyMat2 = get<1>(inverted);
 
-        //cout << "Left camera ready!" << endl;
-        //sync_point.arrive_and_wait();
-
         auto lastQPush = chrono::high_resolution_clock::now();
 
         while (true) {
             if (!incomingEvents.empty()) {
-                auto rawEvents = incomingEvents.front();
+                auto events = incomingEvents.front();
                 incomingEvents.pop();
-                //highPass.accept(*rawEvents);
-                //const auto high = highPass.generateEvents();
-                //lowPass.accept(high);
-                //const auto low = lowPass.generateEvents();
-                //maskFilter.accept(*rawEvents);
-                //const auto masked = maskFilter.generateEvents();
 
-                auto rectifiedEvents = updateImageAndTimestampsReturnEvents(
-                    accumulatorTimeConstant,
-                    accumulatorGain,
-                    resolution.width,
-                    ref(redistortRectifyMat1),
-                    ref(redistortRectifyMat2),
-                    ref(hotPixelMap),
-                    rawEvents,
-                    image,
-                    timestamps);
+                for (size_t i = 0; i < events.size(); i++) {
+                    auto ev = events[i];
 
-                for(auto ev : rectifiedEvents) {
-                    eventBuffer[bufferIndex] = ev;
-                    bufferIndex++;
-                    bufferIndex %= maxEventsInBuffer;
+                    int x = redistortRectifyMat1(ev.y(), ev.x());
+                    int y = redistortRectifyMat2(ev.y(), ev.x());
+
+                    // make sure indexing here is correct!
+                    // filter out hot pixels
+                    if (hotPixelMap(ev.y(), ev.x()) > 0) {
+                        // downsample events uniformly
+                        if (eventIndex % eventDownsampling == 0) {
+                            // and then also clamp the size of the buffer
+                            if (bufferIndex < maxEventsInBuffer) {
+                                eventBuffer.push_back({x, y});
+                            } else {
+                                eventBuffer[bufferIndex%maxEventsInBuffer] = {x, y};
+                            }
+                            bufferIndex = (bufferIndex + 1)%maxEventsInBuffer;
+                        }
+                        eventIndex++;
+                    }
+
+                    double val = image(y, x);
+
+                    // asynchronous low-pass filter
+                    // only update the filter when new events occur
+                    if ((ev.polarity() && val < 0.9) || (!ev.polarity() && val > 0.1)) {
+                        double diff = ev.polarity() ? gain : -gain;
+                        // timestamps are in microseconds, decay is in milliseconds
+                        double decayed = exp(1e-3 * (timestamps[resolution.width * y + x] - ev.timestamp()) / decay) * (val - 0.5);
+                        image(y, x) = decayed + diff + 0.5;
+                        timestamps[resolution.width * y + x] = ev.timestamp();
+                    }
                 }
             } else {
                 this_thread::sleep_for(1ms);
@@ -338,24 +226,11 @@ namespace Fenrir {
             auto now = chrono::high_resolution_clock::now();
             if (now - lastQPush > sendIntervalMilliseconds * 1ms) {
                 outgoingEvents.push(eventBuffer);
-                //eventBuffer = dv::EventStore();
-                //bufferIndex = 0;
 
-                //dv::Frame frame = accumulator.generateFrame();
-                //cv::Mat imageDistorted = frame.image;
-                //cv::Mat image;
-                ////cv::undistort(imageDistorted, image, cameraMatrix, distortionCoeffs);
-                //cv::remap(imageDistorted, image, undistortRectifyMat1, undistortRectifyMat2, cv::INTER_LINEAR);
-                //cv::Mat blurred;
-                //cv::blur(image, blurred, cv::Size(3, 3));
-                //outgoingImages1.push(blurred);
-                //cv::Mat frameToDepth;
-                //blurred.convertTo(frameToDepth, CV_64F);
-                //outgoingImages2.push(frameToDepth);
-                //outgoingIMU.push(imuBuffer);
-                //imuBuffer.clear();
+                eventBuffer.clear();
+                bufferIndex = 0;
+                eventIndex = 0;
 
-                //sync_point.arrive_and_wait();
                 lastQPush = now;
             }
         }

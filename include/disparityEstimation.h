@@ -7,7 +7,7 @@
 #include <iostream>
 #include <future>
 
-namespace Fenrir {
+namespace FenrirEyes {
     using namespace std;
 
     struct StereoBlockMatch {

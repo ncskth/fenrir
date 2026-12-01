@@ -1,6 +1,6 @@
 #include <cameraCapture.h>
 
-namespace Fenrir {
+namespace FenrirEyes {
 
     using namespace std::chrono_literals;
     using namespace std;

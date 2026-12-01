@@ -14,8 +14,6 @@
 #include <cnpy.h>
 
 #include <iostream>
-#include <condition_variable>
-#include <future>
 #include <string>
 
 #include <cameraCapture.h>
@@ -26,7 +24,7 @@
 #include <visualization.h>
 #include <calibData.h>
 
-using namespace Fenrir;
+using namespace FenrirEyes;
 
 using namespace std::chrono_literals;
 using namespace std;
@@ -115,7 +113,7 @@ int main(int argc, char* argv[])
         rightTimestamps[i] = 0;
     }
 
-    cv::Mat trajectoryVisualization = cv::Mat::zeros(400, 400, CV_8UC1);
+    //cv::Mat trajectoryVisualization = cv::Mat::zeros(400, 400, CV_8UC1);
 
     thread leftCameraCaptureThread(
         &cameraCapture,
@@ -130,10 +128,9 @@ int main(int argc, char* argv[])
     thread leftImageRepresentationThread(
         &asyncLowPassImageRepresentationReturnEvents,
         calibData.resolution,
-        //calibData.leftCameraName,
         hotPixelsDir + "/hot_pixels_left_x.npy",
         hotPixelsDir + "/hot_pixels_left_y.npy",
-        //highPassMicroseconds,
+        sbmEventDownsampling,
         eventAccumulatorMilliseconds,
         eventAccumulatorGain,
         readCameraMilliseconds,
@@ -144,23 +141,17 @@ int main(int argc, char* argv[])
         ref(leftEventsToDepth),
         ref(leftImage),
         ref(leftTimestamps)
-        //ref(imuQueue)
     );
     thread rightImageRepresentationThread(
         &asyncLowPassImageRepresentation,
         calibData.resolution,
-        //calibData.rightCameraName,
-        //highPassMicroseconds,
         eventAccumulatorMilliseconds,
         eventAccumulatorGain,
-        //readCameraMilliseconds,
-        //maxEventsInBuffer,
         calibData.rightUndistortRectifyMap1,
         calibData.rightUndistortRectifyMap2,
         ref(rightEventsToImage),
         ref(rightImage),
         ref(rightTimestamps)
-        //ref(imuQueue)
     );
 
     //thread trackingThread(

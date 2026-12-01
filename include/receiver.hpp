@@ -6,7 +6,7 @@
 #include <disparityEstimation.h>
 #include <sender.hpp>
 
-namespace Fenrir {
+namespace FenrirEyes {
 
     using namespace std;
 

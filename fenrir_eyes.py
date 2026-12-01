@@ -27,7 +27,7 @@ parser.add_argument('-p1', '--port1', type= int, help="Port for events", default
 parser.add_argument('-p2', '--port2', type= int, help="Port for events", default=4002)
 parser.add_argument('-a', '--accumulation', type= int, help="Accumulation", default=1)
 parser.add_argument('-s', '--scale', type= float, help="Image scale", default=1)
-parser.add_argument('-r', '--record', action= 'store_true', help="records fenrir's output")
+parser.add_argument('-r', '--record', action= 'store_true', help="records FenrirEyes's output")
 e_port_1 = parser.parse_args().port1
 e_port_2 = parser.parse_args().port2
 accumulation = parser.parse_args().accumulation
@@ -35,7 +35,7 @@ scale = parser.parse_args().scale
 record = parser.parse_args().record
 #record = False
 
-win_name = "Fenrir"
+win_name = "FenrirEyes"
 cv2.namedWindow(win_name)        # Create a named window
 cv2.moveWindow(win_name, 640, 200)  # Move it to (40,30)
 

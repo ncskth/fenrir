@@ -1,6 +1,6 @@
 #include <calibData.h>
 
-namespace Fenrir {
+namespace FenrirEyes {
     using namespace std;
 
     CalibData loadCalibData(string calibJSONPath) {

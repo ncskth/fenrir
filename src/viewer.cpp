@@ -22,7 +22,7 @@
 #include <sender.hpp>
 #include <calibData.h>
 
-using namespace Fenrir;
+using namespace FenrirEyes;
 
 using namespace std::chrono_literals;
 using namespace std;

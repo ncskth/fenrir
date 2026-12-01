@@ -1,6 +1,6 @@
 #include <disparityEstimation.h>
 
-namespace Fenrir
+namespace FenrirEyes
 {
     using namespace chrono_literals;
     using namespace std;

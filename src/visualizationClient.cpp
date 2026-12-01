@@ -10,7 +10,7 @@
 #include <calibData.h>
 
 using namespace std;
-using namespace Fenrir;
+using namespace FenrirEyes;
 
 int depthDemoMain(
     string calibJSONPath,

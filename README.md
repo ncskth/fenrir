@@ -1,24 +1,24 @@
-# fenrir
+# FenrirEyes
 
 ## Basic Event Visualization Demo
 
-SSH onto fenrir with X forwarding enabled
+SSH onto FenrirEyes with X forwarding enabled
 
 ```
-$ ssh -X ncs@fenrir
-$ cd Eben/fenrir
+$ ssh -X ncs@FenrirEyes
+$ cd Eben/FenrirEyes
 ```
 
 There should exist a python virtual environment, activate with the following command:
 
 ```
-ncs@fenrir:~/Eben/fenrir$ source ~/ebenvenv/bin/activate
+ncs@FenrirEyes:~/Eben/FenrirEyes$ source ~/ebenvenv/bin/activate
 ```
 
 Then to see events:
 
 ```
-python scripts/dv_processing_example.py --calib_json fenrir_calibration.json --hot_pixel_dir hot_pixels_fenrir
+python scripts/dv_processing_example.py --calib_json FenrirEyes_calibration.json --hot_pixel_dir hot_pixels_FenrirEyes
 ```
 
 Pass the flag `--no_filters` to see unfiltered events.
@@ -28,37 +28,37 @@ Pass the flag `--no_filters` to see unfiltered events.
 From the project directory, simply run the executable:
 
 ```
-ncs@fenrir:~/Eben/fenrir$ build/DepthDemo --calibration-json fenrir_calibration.json --hot-pixels-dir hot_pixels_fenrir --sbm-num-threads 12  --max-events-in-buffer 24000
+ncs@FenrirEyes:~/Eben/FenrirEyes$ build/DepthDemo --calibration-json FenrirEyes_calibration.json --hot-pixels-dir hot_pixels_FenrirEyes --sbm-num-threads 12  --max-events-in-buffer 24000
 ```
 
 `--sbm-num-threads` is one of many adjustable flags, in this case controlling the number of threads dispatched for each stereo block matching operation.
 
 If the executable does not exist for some reason, rebuild it as follows.
 
-Really nice settings for mimir jr on hugin:
+Really nice settings for nearby depth estimation at 20Hz:
 
 ```
-build/DepthDemo --calibration-json mimir_jr_calibration.json --hot-pixels-dir hot_pixels_fenrir --sbm-num-threads 28  --read-camera-ms 100 --max-events-in-buffer 84000 --sbm-min-variance 0.05 --sbm-half-block-width 20 --sbm-half-block-height 10 --sbm-min-correlation 0.7
+build/DepthDemo --calibration-json fenrir_calibration.json --hot-pixels-dir hot_pixels_fenrir --sbm-num-threads 12  --max-events-in-buffer 12000 --client-addr 172.16.222.30 --read-camera-ms 50 --sbm-search-start 100 --sbm-search-stop 200 --sbm-min-correlation 0.7 --sbm-event-downsampling 10
 ```
 
 ## Depth Perception Demo Rendered on Client
 
-Rendering on fenrir and sending the GUI over SSH creates unnecessary overhead. Run the client script from the directory of this repository
+Rendering on FenrirEyes and sending the GUI over SSH creates unnecessary overhead. Run the client script from the directory of this repository
 
 ```
-python scripts/fenrir_depth_vis_client.py --calib_json fenrir_calibration.json
+python scripts/FenrirEyes_depth_vis_client.py --calib_json FenrirEyes_calibration.json
 ```
 
 The dependencies for the above script are `numpy`, `opencv-python`, and `zmq`. The calibration file is so that the depth color key can be calculated correctly. The script can write a video if desired:
 
 ```
-python scripts/fenrir_vis_client.py --calib_json fenrir_calibration.json --record_video --video_name <DEFAULT=recording.mp4>
+python scripts/FenrirEyes_vis_client.py --calib_json FenrirEyes_calibration.json --record_video --video_name <DEFAULT=recording.mp4>
 ```
 
 The video will be saved after you interrupt the application with `Ctrl+C`. Run the demo on the robot but now pointing it towards the local IP address of the client; if running from hugin:
 
 ```
-ncs@fenrir:~/Eben/fenrir$ build/DepthDemo --calibration-json fenrir_calibration.json --hot-pixels-dir hot_pixels_fenrir --sbm-num-threads 12  --max-events-in-buffer 24000 --client-addr 172.16.222.30
+ncs@FenrirEyes:~/Eben/FenrirEyes$ build/DepthDemo --calibration-json FenrirEyes_calibration.json --hot-pixels-dir hot_pixels_FenrirEyes --sbm-num-threads 12  --max-events-in-buffer 24000 --client-addr 172.16.222.30
 ```
 
 #### Troubleshooting
@@ -80,15 +80,15 @@ Assuming `gcc` and `cmake` are installed and working and that dependencies from 
 Make sure the build directory exists and enter it
 
 ```
-ncs@fenrir:~/Eben/fenrir$ mkdir build
-ncs@fenrir:~/Eben/fenrir$ cd build
+ncs@FenrirEyes:~/Eben/FenrirEyes$ mkdir build
+ncs@FenrirEyes:~/Eben/FenrirEyes$ cd build
 ```
 
 Configure cmake to build an optimized executable and run the compilation:
 
 ```
-ncs@fenrir:~/Eben/fenrir/build$ cmake -DCMAKE_BUILD_TYPE=Release ..
-ncs@fenrir:~/Eben/fenrir/build$ make -j8
+ncs@FenrirEyes:~/Eben/FenrirEyes/build$ cmake -DCMAKE_BUILD_TYPE=Release ..
+ncs@FenrirEyes:~/Eben/FenrirEyes/build$ make -j8
 ```
 
 Now the executable `DepthDemo` should be present in the `build` directory.
