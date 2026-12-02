@@ -102,17 +102,17 @@ int main(int argc, char* argv[]) {
 
     string calibJSONPath = "";
     string videoName = "";
-    int fps = 10;
-    int sbmSearchStart = 100;
-    int sbmSearchStop = 200;
+    int fps;
+    int sbmSearchStart;
+    int sbmSearchStop;
 
     po::options_description desc("Allowed options");
     desc.add_options()
         ("calibration-json", po::value<string>(&calibJSONPath), "Camera calibration file written in JSON according to inivation standards")
         ("video-filename", po::value<string>(&videoName)->default_value(""), "Filename for video recording. Don't record video if not provided")
-        ("fps", po::value<int>(&fps), "Default frame rate of recorded video")
-        ("sbm-search-start", po::value<int>(&sbmSearchStart), "Matching a block from the left camera will check at most this many blocks from the right camera.");
-        ("sbm-search-stop", po::value<int>(&sbmSearchStop), "Matching a block from the left camera will check at most this many blocks from the right camera.");
+        ("fps", po::value<int>(&fps)->default_value(10), "Default frame rate of recorded video")
+        ("sbm-search-start", po::value<int>(&sbmSearchStart)->default_value(0), "Matching a block from the left camera will check at most this many blocks from the right camera.")
+        ("sbm-search-stop", po::value<int>(&sbmSearchStop)->default_value(100), "Matching a block from the left camera will check at most this many blocks from the right camera.");
 
     po::variables_map vm;
     po::store(po::parse_command_line(argc, argv, desc), vm);
