@@ -150,29 +150,22 @@ int main(int argc, char* argv[])
                 this_thread::sleep_for(chrono::milliseconds(1));
             }
         }
-    }
-    /*
-    else {
+    } else {
         auto sender = Sender("tcp://" + clientAddr + ":5555");
 
         while (true) {
-            if (!depthEstimateQueue.empty()) {
-                auto depthResults = depthEstimateQueue.front();
-                depthEstimateQueue.pop();
+            if (!leftImageQueue.empty() && !rightImageQueue.empty()) {
+                cv::Mat leftImage = leftImageQueue.front();
+                cv::Mat rightImage = rightImageQueue.front();
+                leftImageQueue.pop();
+                rightImageQueue.pop();
 
-                cv::Mat leftImageToRender = 255*leftImage;
-                cv::Mat rightImageToRender = 255*rightImage;
-                cv::Mat leftImageU8, rightImageU8;
-                leftImageToRender.convertTo(leftImageU8, CV_8UC1);
-                rightImageToRender.convertTo(rightImageU8, CV_8UC1);
-
-                sender.sendFullDepthFrame(leftImageU8, rightImageU8, depthResults);
+                sender.sendFullViewerFrame(ref(leftImage), ref(rightImage));
+            } else {
+                // Wait for a small amount of time to avoid CPU overhaul
+                this_thread::sleep_for(chrono::milliseconds(2));
             }
-
-            // Wait for a small amount of time to avoid CPU overhaul
-            this_thread::sleep_for(chrono::milliseconds(2));
         }
     }
-    */
     return 0;
 }

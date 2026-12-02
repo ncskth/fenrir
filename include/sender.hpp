@@ -42,6 +42,21 @@ namespace FenrirEyes {
                 sock_.send(message, zmq::send_flags::none);
             }
 
+            void sendFullViewerFrame(
+                const cv::Mat& leftImg,
+                const cv::Mat& rightImg
+            ) {
+                cv::Mat leftContiguous = leftImg.isContinuous() ? leftImg : leftImg.clone();
+                cv::Mat rightContiguous = rightImg.isContinuous() ? rightImg : rightImg.clone();
+
+                // 2 VGA Grayscale images + 3 ints for each disparity measurement
+                zmq::message_t message(2*3*480*640);
+                memcpy((char*)message.data(), leftContiguous.data, 3*480*640);
+                memcpy((char*)message.data() + 3*480*640, rightContiguous.data, 3*480*640);
+
+                sock_.send(message, zmq::send_flags::none);
+            }
+
         private:
             zmq::context_t ctx_;
             zmq::socket_t sock_;

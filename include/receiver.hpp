@@ -66,6 +66,33 @@ namespace FenrirEyes {
                 };
             }
 
+            cv::Mat receiveFullViewerFrame() {
+                zmq::message_t message;
+                auto result = sock_.recv(message, zmq::recv_flags::none);
+
+                if (!result.has_value()) {
+                    throw runtime_error("recv vailed");
+                }
+
+                // expect 24-bit VGA
+                if (message.size() != 3*2*480*640) {
+                    throw runtime_error("Visualization client expects 24-bit VGA frames from server");
+                }
+
+                string bytes;
+                bytes.assign(static_cast<char*>(message.data()), message.size());
+
+                cv::Mat leftImage(480, 640, CV_8UC3);
+                cv::Mat rightImage(480, 640, CV_8UC3);
+                memcpy(leftImage.data, bytes.data(), 3*480*640);
+                memcpy(rightImage.data, bytes.data() + 3*480*640, 3*480*640);
+
+                cv::Mat image;
+                cv::hconcat(leftImage, rightImage, image);
+
+                return image;
+            }
+
             void shutdown() {
                 sock_.close();
                 ctx_.shutdown();
