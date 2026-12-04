@@ -28,7 +28,6 @@ namespace FenrirEyes {
         const int8_t gain,
         const cv::Mat undistortRectifyMat1,
         const cv::Mat undistortRectifyMat2,
-        queue<dv::EventStore>& incomingEvents,
         Eigen::MatrixX<int8_t>& image,
         vector<int64_t>& timestamps
     );
@@ -39,13 +38,13 @@ namespace FenrirEyes {
         const string hotPixelXFile,
         const string hotPixelYFile,
         const int eventDownsampling,
-        const int decay,
-        const double gain,
+        const int64_t decay,
+        const int8_t gain,
         const int sendIntervalMilliseconds,
         const int maxEventsInBuffer,
         const cv::Mat undistortRectifyMat1,
         const cv::Mat undistortRectifyMat2,
-        queue<vector<tuple<int, int>>>& outgoingEvents,
+        queue<vector<tuple<int64_t, int64_t>>>& outgoingEvents,
         Eigen::MatrixX<int8_t>& image,
         vector<int64_t>& timestamps
     );

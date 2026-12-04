@@ -90,7 +90,6 @@ namespace FenrirEyes {
         const int8_t gain,
         const cv::Mat undistortRectifyMat1,
         const cv::Mat undistortRectifyMat2,
-        queue<dv::EventStore>& incomingEvents,
         Eigen::MatrixX<int8_t>& image,
         vector<int64_t>& timestamps
     ) {
@@ -116,22 +115,23 @@ namespace FenrirEyes {
                 //incomingEvents.pop();
 
                 // take every incoming event
-                for (int i = 0; i < events.size(); i++) {
-                    auto ev = events[i];
+                for (auto ev : *events) {
+                    //auto ev = events[i];
 
                     // undistort and rectify each individual event
                     int x = redistortRectifyMat1(ev.y(), ev.x());
                     int y = redistortRectifyMat2(ev.y(), ev.x());
 
-                    double val = image(y, x);
+                    int8_t val = image(y, x);
 
                     // asynchronous low-pass filter
                     // only update the filter when new events occur
-                    if ((ev.polarity() && val < 0.9) || (!ev.polarity() && val > 0.1)) {
-                        int64_t diff = ev.polarity() ? gain : -gain;
+                    if ((ev.polarity() && val < 120) || (!ev.polarity() && val > -120)) {
+                        int8_t diff = ev.polarity() ? gain : -gain;
                         // timestamps are in microseconds, decay is in microseconds
-                        int64_t shifts = (timestamps[resolution.width * y + x] - ev.timestamp()) / decay;
-                        int8_t decayed = val >> shifts;
+                        int64_t steps = (timestamps[resolution.width * y + x] - ev.timestamp()) / decay;
+                        //int64_t factor = 1 << steps;
+                        int8_t decayed = val >> steps;
                         image(y, x) = decayed + diff;
                         timestamps[resolution.width * y + x] = ev.timestamp();
                     }
@@ -148,13 +148,13 @@ namespace FenrirEyes {
         const string hotPixelXFile,
         const string hotPixelYFile,
         const int eventDownsampling,
-        const int decay,
-        const double gain,
+        const int64_t decay,
+        const int8_t gain,
         const int sendIntervalMilliseconds,
         const int maxEventsInBuffer,
         const cv::Mat undistortRectifyMat1,
         const cv::Mat undistortRectifyMat2,
-        queue<vector<tuple<int, int>>>& outgoingEvents,
+        queue<vector<tuple<int64_t, int64_t>>>& outgoingEvents,
         Eigen::MatrixX<int8_t>& image,
         vector<int64_t>& timestamps
     ) {
@@ -177,7 +177,7 @@ namespace FenrirEyes {
             hotPixelMap(x, y) = 0;
         }
 
-        vector<tuple<int, int>> eventBuffer;
+        vector<tuple<int64_t, int64_t>> eventBuffer;
         eventBuffer.reserve(maxEventsInBuffer);
         int bufferIndex = 0;
         int eventIndex = 0;
@@ -190,15 +190,15 @@ namespace FenrirEyes {
         Eigen::MatrixXi redistortRectifyMat1 = get<0>(inverted);
         Eigen::MatrixXi redistortRectifyMat2 = get<1>(inverted);
 
-        auto lastQPush = chrono::high_resolution_clock::now();
+        auto lastQPush = chrono::steady_clock::now();
 
         while (camera->isRunning()) {
             if (const auto events = camera->getNextEventBatch()) {
                 //auto events = incomingEvents.front();
                 //incomingEvents.pop();
 
-                for (size_t i = 0; i < events.size(); i++) {
-                    auto ev = events[i];
+                for (auto ev : *events) {
+                    //auto ev = events[i];
 
                     int x = redistortRectifyMat1(ev.y(), ev.x());
                     int y = redistortRectifyMat2(ev.y(), ev.x());
@@ -211,23 +211,25 @@ namespace FenrirEyes {
                             // and then also clamp the size of the buffer
                             if (bufferIndex < maxEventsInBuffer) {
                                 eventBuffer.push_back({x, y});
+                                bufferIndex++;
                             } else {
                                 eventBuffer[bufferIndex%maxEventsInBuffer] = {x, y};
+                                bufferIndex++;
                             }
-                            bufferIndex = (bufferIndex + 1)%maxEventsInBuffer;
                         }
                         eventIndex++;
                     }
 
-                    double val = image(y, x);
+                    int8_t val = image(y, x);
 
                     // asynchronous low-pass filter
                     // only update the filter when new events occur
-                    if ((ev.polarity() && val < 0.9) || (!ev.polarity() && val > 0.1)) {
-                        int64_t diff = ev.polarity() ? gain : -gain;
+                    if ((ev.polarity() && val < 120) || (!ev.polarity() && val > -120)) {
+                        int8_t diff = ev.polarity() ? gain : -gain;
                         // timestamps are in microseconds, decay is in microseconds
-                        int64_t shifts = (timestamps[resolution.width * y + x] - ev.timestamp()) / decay;
-                        int8_t decayed = val >> shifts;
+                        int64_t steps = (timestamps[resolution.width * y + x] - ev.timestamp()) / decay;
+                        //int64_t factor = 1 << steps;
+                        int8_t decayed = val >> steps;
                         image(y, x) = decayed + diff;
                         timestamps[resolution.width * y + x] = ev.timestamp();
                     }
@@ -242,7 +244,7 @@ namespace FenrirEyes {
             }
             */
 
-            auto now = chrono::high_resolution_clock::now();
+            auto now = chrono::steady_clock::now();
             if (now - lastQPush > sendIntervalMilliseconds * 1ms) {
                 outgoingEvents.push(eventBuffer);
 

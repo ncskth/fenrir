@@ -17,6 +17,7 @@ namespace FenrirEyes {
     };
 
     void depthEstimationLoop(
+        const int64_t numThreads,
         // minimum variance scaled by 255*255
         const int64_t minVariance,
         // minimum correlation in (-1, 1)
@@ -27,6 +28,7 @@ namespace FenrirEyes {
         const int searchStop,
         const Eigen::MatrixX<int8_t>& leftImage,
         const Eigen::MatrixX<int8_t>& rightImage,
+        queue<vector<tuple<int64_t, int64_t>>>& incomingLeftEvents,
         queue<vector<StereoBlockMatch>> &outgoingEstimates
     );
 }

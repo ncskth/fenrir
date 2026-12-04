@@ -38,8 +38,8 @@ int main(int argc, char* argv[])
     string hotPixelsDir;
     string clientAddr;
     int readCameraMilliseconds;
-    int eventAccumulatorMilliseconds;
-    double eventAccumulatorGain;
+    int64_t eventAccumulatorMilliseconds;
+    int8_t eventAccumulatorGain;
     double minBlockVariance;
     double minBlockCorrelation;
     int maxEventsInBuffer;
@@ -55,18 +55,18 @@ int main(int argc, char* argv[])
         ("calibration-json", po::value<std::string>(&calibJSONPath), "Camera calibration file written in JSON according to inivation standards")
         ("hot-pixels-dir", po::value<std::string>(&hotPixelsDir), "In which directory to find numpy files describing which camera pixels are hot")
         ("client-addr", po::value<std::string>(&clientAddr), "Address of of the visualization client to create a TCP connection with")
-        ("read-camera-ms", po::value<int>(&readCameraMilliseconds)->default_value(100), "Interval in milliseconds in which buffered data from the camera is sent to the rest of the system")
-        ("event-accumulator-ms", po::value<int>(&eventAccumulatorMilliseconds)->default_value(1000), "Decay constant of the event accumulator in milliseconds")
-        ("event-accumulator-gain", po::value<double>(&eventAccumulatorGain)->default_value(0.15), "Contribution of individual events to the accumulator")
+        ("read-camera-ms", po::value<int>(&readCameraMilliseconds)->default_value(50), "Interval in milliseconds in which buffered data from the camera is sent to the rest of the system")
+        ("event-accumulator-ms", po::value<int64_t>(&eventAccumulatorMilliseconds)->default_value(5000), "Decay constant of the event accumulator in milliseconds")
+        ("event-accumulator-gain", po::value<int8_t>(&eventAccumulatorGain)->default_value(61), "Contribution of individual events to the accumulator")
         ("sbm-min-variance", po::value<double>(&minBlockVariance)->default_value(0.05), "Minimum variance that a time surface patch must possess to be matched.")
-        ("sbm-event-downsampling", po::value<int>(&sbmEventDownsampling)->default_value(50), "Rate at which we downsample events to get blocks for SBM")
+        ("sbm-event-downsampling", po::value<int>(&sbmEventDownsampling)->default_value(1), "Rate at which we downsample events to get blocks for SBM")
         ("sbm-min-correlation", po::value<double>(&minBlockCorrelation)->default_value(.7), "Minimum correlation between two matched blocks in stereo block matching.")
-        ("max-events-in-buffer", po::value<int>(&maxEventsInBuffer)->default_value(12000), "Maximum number of events which the left camera sends into the system at a time")
-        ("sbm-half-block-width", po::value<int>(&sbmHalfBlockWidth)->default_value(24), "Block width used in SBM minus 1 divided by two.")
-        ("sbm-half-block-height", po::value<int>(&sbmHalfBlockHeight)->default_value(6), "Block height used in SBM minus 1 divided by two.")
+        ("max-events-in-buffer", po::value<int>(&maxEventsInBuffer)->default_value(4800), "Maximum number of events which the left camera sends into the system at a time")
+        ("sbm-half-block-width", po::value<int>(&sbmHalfBlockWidth)->default_value(20), "Block width used in SBM minus 1 divided by two.")
+        ("sbm-half-block-height", po::value<int>(&sbmHalfBlockHeight)->default_value(10), "Block height used in SBM minus 1 divided by two.")
         ("sbm-num-threads", po::value<int>(&sbmNumThreads)->default_value(1), "Number of threads used for SBM.")
-        ("sbm-search-start", po::value<int>(&sbmSearchStart)->default_value(0), "Block matching will start at this pixel disparity")
-        ("sbm-search-stop", po::value<int>(&sbmSearchStop)->default_value(100), "Block matching will end at this pixel disparity");
+        ("sbm-search-start", po::value<int>(&sbmSearchStart)->default_value(10), "Block matching will start at this pixel disparity")
+        ("sbm-search-stop", po::value<int>(&sbmSearchStop)->default_value(250), "Block matching will end at this pixel disparity");
 
     po::variables_map vm;
     po::store(po::parse_command_line(argc, argv, desc), vm);
@@ -97,13 +97,13 @@ int main(int argc, char* argv[])
 
     //queue<dv::EventStore> leftEventsToImage;
     //queue<dv::EventStore> rightEventsToImage;
-    queue<vector<tuple<int, int>>> leftEventsToDepth;
+    queue<vector<tuple<int64_t, int64_t>>> leftEventsToDepth;
     //queue<vector<dv::IMU>> imuQueue;
     //queue<cv::Mat> velocityVisQueue;
     queue<vector<StereoBlockMatch>> depthEstimateQueue;
 
-    Eigen::MatrixX<int8_t> leftImage = Eigen::MatrixX<int8_t>::Zeros(calibData.height, calibData.width);
-    Eigen::MatrixX<int8_t> rightImage = Eigen::MatrixX<int8_t>::Zeros(calibData.height, calibData.width);
+    Eigen::MatrixX<int8_t> leftImage = Eigen::MatrixX<int8_t>::Zero(calibData.height, calibData.width);
+    Eigen::MatrixX<int8_t> rightImage = Eigen::MatrixX<int8_t>::Zero(calibData.height, calibData.width);
     vector<int64_t> leftTimestamps(calibData.resolution.area());
     vector<int64_t> rightTimestamps(calibData.resolution.area());
     for(int i = 0; i < calibData.resolution.area(); i++) {
@@ -132,7 +132,7 @@ int main(int argc, char* argv[])
         hotPixelsDir + "/hot_pixels_left_x.npy",
         hotPixelsDir + "/hot_pixels_left_y.npy",
         sbmEventDownsampling,
-        (int64_t)(1e3*eventAccumulatorMilliseconds),
+        1e3*eventAccumulatorMilliseconds,
         eventAccumulatorGain,
         readCameraMilliseconds,
         maxEventsInBuffer,
@@ -147,7 +147,7 @@ int main(int argc, char* argv[])
         &asyncLowPassImageRepresentation,
         calibData.rightCameraName,
         calibData.resolution,
-        (int64_t)(1e3*eventAccumulatorMilliseconds),
+        1e3*eventAccumulatorMilliseconds,
         eventAccumulatorGain,
         calibData.rightUndistortRectifyMap1,
         calibData.rightUndistortRectifyMap2,
@@ -173,9 +173,9 @@ int main(int argc, char* argv[])
         sbmHalfBlockHeight,
         sbmSearchStart,
         sbmSearchStop,
-        ref(leftEventsToDepth),
         ref(leftImage),
         ref(rightImage),
+        ref(leftEventsToDepth),
         ref(depthEstimateQueue)
     );
 
@@ -201,8 +201,8 @@ int main(int argc, char* argv[])
 
                 // convert to opencv
                 Eigen::MatrixX<uint8_t> leftImageU8, rightImageU8;
-                leftImageU8 = (leftImage + 128).cast<uint8_t>;
-                leftImageU8 = (leftImage + 128).cast<uint8_t>;
+                leftImageU8  = (leftImage.array() + (uint8_t)128).cast<uint8_t>();
+                rightImageU8 = (rightImage.array() + (uint8_t)128).cast<uint8_t>();
                 cv::Mat leftImageToRender, rightImageToRender;
                 cv::eigen2cv(leftImageU8, leftImageToRender);
                 cv::eigen2cv(rightImageU8, rightImageToRender);
@@ -249,8 +249,8 @@ int main(int argc, char* argv[])
 
                 // convert to opencv
                 Eigen::MatrixX<uint8_t> leftImageU8, rightImageU8;
-                leftImageU8 = (leftImage + 128).cast<uint8_t>;
-                leftImageU8 = (leftImage + 128).cast<uint8_t>;
+                leftImageU8  = (leftImage.array() + (uint8_t)128).cast<uint8_t>();
+                rightImageU8 = (rightImage.array() + (uint8_t)128).cast<uint8_t>();
                 cv::Mat leftImageToRender, rightImageToRender;
                 cv::eigen2cv(leftImageU8, leftImageToRender);
                 cv::eigen2cv(rightImageU8, rightImageToRender);

@@ -102,20 +102,20 @@ namespace FenrirEyes {
             if(y >= height) y = height - 1;
 
             // Draw tick mark
-            cv::line(key, cv::Point(width - 10, y), cv::Point(width, y), cv::Scalar(255,255,255), 2);
+            cv::line(key, cv::Point(width - 100, y), cv::Point(width - 90, y), cv::Scalar(255,255,255), 2);
 
             // Draw label
             string label = cv::format("%.2f m", depth);
-            cv::putText(key, label, cv::Point(100, y+5), cv::FONT_HERSHEY_SIMPLEX,
+            cv::putText(key, label, cv::Point(120, y+5), cv::FONT_HERSHEY_SIMPLEX,
                         0.4, cv::Scalar(255,255,255), 1);
         }
 
         // Add title
         //cv::putText(key, "Depth", cv::Point(20, 20), cv::FONT_HERSHEY_SIMPLEX,
         //            0.6, cv::Scalar(255,255,255), 1);
-        cv::putText(key, "Near", cv::Point(20, height-10), cv::FONT_HERSHEY_SIMPLEX,
+        cv::putText(key, "Near", cv::Point(120, height-40), cv::FONT_HERSHEY_SIMPLEX,
                     0.6, cv::Scalar(200,200,200), 1);
-        cv::putText(key, "Far", cv::Point(20, 20), cv::FONT_HERSHEY_SIMPLEX,
+        cv::putText(key, "Far", cv::Point(120, 50), cv::FONT_HERSHEY_SIMPLEX,
                     0.6, cv::Scalar(200,200,200), 1);
 
         return key;

@@ -55,8 +55,8 @@ namespace FenrirEyes
         const int halfBlockHeight,
         const int searchStart,
         const int searchStop,
-        const int centerX,
-        const int centerY,
+        const int64_t centerX,
+        const int64_t centerY,
         const Eigen::MatrixXf& kernelx,
         const Eigen::MatrixXf& kernely,
         // left and right image have range [-128, 127]
@@ -71,7 +71,7 @@ namespace FenrirEyes
         const int64_t topY = centerY - halfBlockHeight;
 
         // Bounds check
-        if (leftX < 0 || topY < 0 ||
+        if (leftX < searchStart || topY < 0 ||
             leftX + blockWidth > leftImage.cols() ||
             topY + blockHeight > leftImage.rows())
         {
@@ -87,11 +87,11 @@ namespace FenrirEyes
         // Eigen matrices are column-major by default; cache a row-major copy
         // of the left patch once so the inner loops stay cache-friendly.
         // (Alternatively store the whole images as RowMajor and index directly.)
-        Eigen::Matrix<int8_t, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>
-            leftPatch(blockHeight, blockWidth);
-        for (int y = 0; y < blockHeight; y++)
-            for (int x = 0; x < blockWidth; x++)
-                leftPatch(y, x) = leftImage(topY + y, leftX + x);
+        //Eigen::Matrix<int8_t, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>
+        //    leftPatch(blockHeight, blockWidth);
+        //for (int y = 0; y < blockHeight; y++)
+        //    for (int x = 0; x < blockWidth; x++)
+        //        leftPatch(y, x) = leftImage(topY + y, leftX + x);
 
         // Compute left mean and variance
         int64_t leftSum = 0, leftSumSq = 0;
@@ -99,7 +99,7 @@ namespace FenrirEyes
         {
             for (int x = 0; x < blockWidth; x++)
             {
-                const int64_t val = (int64_t)leftPatch(y, x);
+                const int64_t val = (int64_t)leftImage(topY + y, leftX + x);
                 leftSum += val;
                 leftSumSq += val * val;
             }
@@ -112,7 +112,7 @@ namespace FenrirEyes
             return {centerX, centerY, -1};
         }
 
-        const int64_t maxDisparity = min(searchStop, leftX + 1);
+        const int64_t maxDisparity = min((int64_t)searchStop, leftX + 1);
         if (maxDisparity < 0)
         {
             return {centerX, centerY, -1};
@@ -125,7 +125,7 @@ namespace FenrirEyes
         {
             for (int x = 0; x < blockWidth; x++)
             {
-                const int64_t lv = (int64_t)leftPatch(y, x);
+                const int64_t lv = (int64_t)leftImage(topY + y, leftX + x);
                 const int64_t rv = (int64_t)rightImage(topY + y, leftX + x - searchStart);
                 rightSum += rv;
                 rightSumSq += rv * rv;
@@ -196,7 +196,7 @@ namespace FenrirEyes
             {
                 for (int x = 0; x < blockWidth; x++)
                 {
-                    sumXY += ((int64_t)leftPatch(y, x)) * ((int64_t)rightImage(topY + y, rightX + x));
+                    sumXY += ((int64_t)leftImage(topY + y, leftX + x)) * ((int64_t)rightImage(topY + y, rightX + x));
                 }
             }
 
@@ -232,7 +232,7 @@ namespace FenrirEyes
         const Eigen::MatrixXf& kernely,
         const Eigen::MatrixX<int8_t>& leftImage,
         const Eigen::MatrixX<int8_t>& rightImage,
-        const vector<tuple<int, int>> &centers,
+        const vector<tuple<int64_t, int64_t>> &centers,
         const int start,
         const int end
     ) {
@@ -262,6 +262,7 @@ namespace FenrirEyes
     }
 
     vector<vector<StereoBlockMatch>> stereoBlockMatchingParallel(
+        const int64_t numThreads,
         // minimum variance scaled by 255*255
         const int64_t minVariance,
         // minimum correlation in (-1, 1)
@@ -274,7 +275,7 @@ namespace FenrirEyes
         const Eigen::MatrixXf& kernely,
         const Eigen::MatrixX<int8_t>& leftImage,
         const Eigen::MatrixX<int8_t>& rightImage,
-        const vector<tuple<int, int>> &centers
+        const vector<tuple<int64_t, int64_t>> &centers
     ) {
         size_t numBlocks = centers.size();
         vector<vector<StereoBlockMatch>> matches;
@@ -323,6 +324,7 @@ namespace FenrirEyes
     }
 
     void depthEstimationLoop(
+        const int64_t numThreads,
         // minimum variance scaled by 255*255
         const int64_t minVariance,
         // minimum correlation in (-1, 1)
@@ -333,6 +335,7 @@ namespace FenrirEyes
         const int searchStop,
         const Eigen::MatrixX<int8_t>& leftImage,
         const Eigen::MatrixX<int8_t>& rightImage,
+        queue<vector<tuple<int64_t, int64_t>>>& incomingLeftEvents,
         queue<vector<StereoBlockMatch>> &outgoingEstimates
     ) {
         auto kernels = edgeKernels(min(2*halfBlockWidth, 2*halfBlockHeight));
@@ -343,7 +346,7 @@ namespace FenrirEyes
         {
             if (!incomingLeftEvents.empty())
             {
-                vector<tuple<int, int>> centers = incomingLeftEvents.front();
+                vector<tuple<int64_t, int64_t>> centers = incomingLeftEvents.front();
                 incomingLeftEvents.pop();
                 int numEvents = incomingLeftEvents.size();
 
