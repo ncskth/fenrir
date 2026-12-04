@@ -11,22 +11,22 @@ namespace FenrirEyes {
     using namespace std;
 
     struct StereoBlockMatch {
-        int32_t x;
-        int32_t y;
-        int32_t pixelDisparity;
+        int64_t x;
+        int64_t y;
+        int64_t pixelDisparity;
     };
 
     void depthEstimationLoop(
-        const int numThreads,
-        const double minVariance,
+        // minimum variance scaled by 255*255
+        const int64_t minVariance,
+        // minimum correlation in (-1, 1)
         const double minCorrelation,
         const int halfBlockWidth,
         const int halfBlockHeight,
         const int searchStart,
         const int searchStop,
-        queue<vector<tuple<int, int>>>& incomingLeftEvents,
-        Eigen::MatrixXd& leftImage,
-        Eigen::MatrixXd& rightImage,
-        queue<vector<StereoBlockMatch>>& outgoingEstimates
+        const Eigen::MatrixX<int8_t>& leftImage,
+        const Eigen::MatrixX<int8_t>& rightImage,
+        queue<vector<StereoBlockMatch>> &outgoingEstimates
     );
 }

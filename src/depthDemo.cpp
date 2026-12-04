@@ -95,17 +95,15 @@ int main(int argc, char* argv[])
     cv::Point3f accelBias = imuCalib.accOffsetAvg;
     */
 
-    queue<dv::EventStore> leftEventsToImage;
-    queue<dv::EventStore> rightEventsToImage;
+    //queue<dv::EventStore> leftEventsToImage;
+    //queue<dv::EventStore> rightEventsToImage;
     queue<vector<tuple<int, int>>> leftEventsToDepth;
     //queue<vector<dv::IMU>> imuQueue;
     //queue<cv::Mat> velocityVisQueue;
     queue<vector<StereoBlockMatch>> depthEstimateQueue;
 
-    Eigen::MatrixXd leftImage = 0.5 *
-        Eigen::MatrixXd::Ones(calibData.height, calibData.width);
-    Eigen::MatrixXd rightImage = 0.5 *
-        Eigen::MatrixXd::Ones(calibData.height, calibData.width);
+    Eigen::MatrixX<int8_t> leftImage = Eigen::MatrixX<int8_t>::Zeros(calibData.height, calibData.width);
+    Eigen::MatrixX<int8_t> rightImage = Eigen::MatrixX<int8_t>::Zeros(calibData.height, calibData.width);
     vector<int64_t> leftTimestamps(calibData.resolution.area());
     vector<int64_t> rightTimestamps(calibData.resolution.area());
     for(int i = 0; i < calibData.resolution.area(); i++) {
@@ -115,6 +113,7 @@ int main(int argc, char* argv[])
 
     //cv::Mat trajectoryVisualization = cv::Mat::zeros(400, 400, CV_8UC1);
 
+    /*
     thread leftCameraCaptureThread(
         &cameraCapture,
         calibData.leftCameraName,
@@ -125,31 +124,34 @@ int main(int argc, char* argv[])
         calibData.rightCameraName,
         ref(rightEventsToImage)
     );
+    */
     thread leftImageRepresentationThread(
         &asyncLowPassImageRepresentationReturnEvents,
+        calibData.leftCameraName,
         calibData.resolution,
         hotPixelsDir + "/hot_pixels_left_x.npy",
         hotPixelsDir + "/hot_pixels_left_y.npy",
         sbmEventDownsampling,
-        eventAccumulatorMilliseconds,
+        (int64_t)(1e3*eventAccumulatorMilliseconds),
         eventAccumulatorGain,
         readCameraMilliseconds,
         maxEventsInBuffer,
         calibData.leftUndistortRectifyMap1,
         calibData.leftUndistortRectifyMap2,
-        ref(leftEventsToImage),
+        //ref(leftEventsToImage),
         ref(leftEventsToDepth),
         ref(leftImage),
         ref(leftTimestamps)
     );
     thread rightImageRepresentationThread(
         &asyncLowPassImageRepresentation,
+        calibData.rightCameraName,
         calibData.resolution,
-        eventAccumulatorMilliseconds,
+        (int64_t)(1e3*eventAccumulatorMilliseconds),
         eventAccumulatorGain,
         calibData.rightUndistortRectifyMap1,
         calibData.rightUndistortRectifyMap2,
-        ref(rightEventsToImage),
+        //ref(rightEventsToImage),
         ref(rightImage),
         ref(rightTimestamps)
     );
@@ -165,7 +167,7 @@ int main(int argc, char* argv[])
     thread depthEstimationThread(
         &depthEstimationLoop,
         sbmNumThreads,
-        minBlockVariance,
+        (int64_t)(255*255*minBlockVariance),
         minBlockCorrelation,
         sbmHalfBlockWidth,
         sbmHalfBlockHeight,
@@ -198,23 +200,26 @@ int main(int argc, char* argv[])
                 depthEstimateQueue.pop();
 
                 // convert to opencv
+                Eigen::MatrixX<uint8_t> leftImageU8, rightImageU8;
+                leftImageU8 = (leftImage + 128).cast<uint8_t>;
+                leftImageU8 = (leftImage + 128).cast<uint8_t>;
                 cv::Mat leftImageToRender, rightImageToRender;
-                cv::eigen2cv(leftImage, leftImageToRender);
-                cv::eigen2cv(rightImage, rightImageToRender);
+                cv::eigen2cv(leftImageU8, leftImageToRender);
+                cv::eigen2cv(rightImageU8, rightImageToRender);
 
                 //convert to u8
-                leftImageToRender = 255*leftImageToRender;
-                rightImageToRender = 255*rightImageToRender;
-                cv::Mat leftImageU8, rightImageU8;
-                leftImageToRender.convertTo(leftImageU8, CV_8UC1);
-                rightImageToRender.convertTo(rightImageU8, CV_8UC1);
+                //leftImageToRender = 255*leftImageToRender;
+                //rightImageToRender = 255*rightImageToRender;
+                //cv::Mat leftImageU8, rightImageU8;
+                //leftImageToRender.convertTo(leftImageU8, CV_8UC1);
+                //rightImageToRender.convertTo(rightImageU8, CV_8UC1);
 
                 updateDepthDemoFrame(
                     sbmSearchStart,
                     sbmSearchStop,
                     depthResults,
-                    leftImageU8,
-                    rightImageU8,
+                    leftImageToRender,
+                    rightImageToRender,
                     ref(image)
                 );
 
@@ -243,18 +248,21 @@ int main(int argc, char* argv[])
                 depthEstimateQueue.pop();
 
                 // convert to opencv
+                Eigen::MatrixX<uint8_t> leftImageU8, rightImageU8;
+                leftImageU8 = (leftImage + 128).cast<uint8_t>;
+                leftImageU8 = (leftImage + 128).cast<uint8_t>;
                 cv::Mat leftImageToRender, rightImageToRender;
-                cv::eigen2cv(leftImage, leftImageToRender);
-                cv::eigen2cv(rightImage, rightImageToRender);
+                cv::eigen2cv(leftImageU8, leftImageToRender);
+                cv::eigen2cv(rightImageU8, rightImageToRender);
 
                 //convert to u8
-                leftImageToRender = 255*leftImageToRender;
-                rightImageToRender = 255*rightImageToRender;
-                cv::Mat leftImageU8, rightImageU8;
-                leftImageToRender.convertTo(leftImageU8, CV_8UC1);
-                rightImageToRender.convertTo(rightImageU8, CV_8UC1);
+                //leftImageToRender = 255*leftImageToRender;
+                //rightImageToRender = 255*rightImageToRender;
+                //cv::Mat leftImageU8, rightImageU8;
+                //leftImageToRender.convertTo(leftImageU8, CV_8UC1);
+                //rightImageToRender.convertTo(rightImageU8, CV_8UC1);
 
-                sender.sendFullDepthFrame(leftImageU8, rightImageU8, depthResults);
+                sender.sendFullDepthFrame(leftImageToRender, rightImageToRender, depthResults);
             } else {
                 // Wait for a small amount of time to avoid CPU overhaul
                 this_thread::sleep_for(chrono::milliseconds(2));

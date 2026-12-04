@@ -22,17 +22,19 @@ namespace FenrirEyes {
     using namespace std;
 
     void asyncLowPassImageRepresentation(
+        const string serial,
         const cv::Size resolution,
-        const int decay,
-        const double gain,
+        const int64_t decay,
+        const int8_t gain,
         const cv::Mat undistortRectifyMat1,
         const cv::Mat undistortRectifyMat2,
         queue<dv::EventStore>& incomingEvents,
-        Eigen::MatrixXd& image,
+        Eigen::MatrixX<int8_t>& image,
         vector<int64_t>& timestamps
     );
 
     void asyncLowPassImageRepresentationReturnEvents(
+        const string serial,
         const cv::Size resolution,
         const string hotPixelXFile,
         const string hotPixelYFile,
@@ -43,9 +45,8 @@ namespace FenrirEyes {
         const int maxEventsInBuffer,
         const cv::Mat undistortRectifyMat1,
         const cv::Mat undistortRectifyMat2,
-        queue<dv::EventStore>& incomingEvents,
         queue<vector<tuple<int, int>>>& outgoingEvents,
-        Eigen::MatrixXd& image,
+        Eigen::MatrixX<int8_t>& image,
         vector<int64_t>& timestamps
     );
 

@@ -5,19 +5,22 @@ namespace FenrirEyes
     using namespace chrono_literals;
     using namespace std;
 
-    tuple<Eigen::MatrixXf, Eigen::MatrixXf> edgeKernels(int width) {
+    tuple<Eigen::MatrixXf, Eigen::MatrixXf> edgeKernels(int width
+    ) {
         float sigma = width / 2.0;
         float s2 = sigma * sigma;
         float center = (width - 1) / 2.0;
         Eigen::MatrixXf kernelx(width, width);
-        for (int i = 0; i < width; i++) {
-            for (int j = 0; j < width; j++) {
+        for (int i = 0; i < width; i++)
+        {
+            for (int j = 0; j < width; j++)
+            {
                 float x = i - center;
                 float y = j - center;
                 kernelx(i, j) = -x * exp(-0.5 * (x*x + y*y) / s2) / s2;
             }
         }
-        Eigen::MatrixXd kernely = kernelx.transpose();
+        Eigen::MatrixXf kernely = kernelx.transpose();
         return {kernelx, kernely};
     }
 
@@ -217,27 +220,30 @@ namespace FenrirEyes
     }
 
     vector<StereoBlockMatch> stereoBlockMatchingSequential(
-        const double minVariance,
+        // minimum variance scaled by 255*255
+        const int64_t minVariance,
+        // minimum correlation in (-1, 1)
         const double minCorrelation,
         const int halfBlockWidth,
         const int halfBlockHeight,
         const int searchStart,
         const int searchStop,
-        const Eigen::MatrixXd& kernelx,
-        const Eigen::MatrixXd& kernely,
-        const Eigen::MatrixXd& leftImage,
-        const Eigen::MatrixXd& rightImage,
+        const Eigen::MatrixXf& kernelx,
+        const Eigen::MatrixXf& kernely,
+        const Eigen::MatrixX<int8_t>& leftImage,
+        const Eigen::MatrixX<int8_t>& rightImage,
         const vector<tuple<int, int>> &centers,
         const int start,
-        const int end)
-    {
+        const int end
+    ) {
         int numBlocks = end - start;
         vector<StereoBlockMatch> matches;
         matches.reserve(numBlocks);
 
         for (int i = start; i < end; i++)
         {
-            matches.push_back(matchSingleBlock(
+            matches.push_back(matchSingleBlock
+            (
                 minVariance,
                 minCorrelation,
                 halfBlockWidth,
@@ -256,19 +262,20 @@ namespace FenrirEyes
     }
 
     vector<vector<StereoBlockMatch>> stereoBlockMatchingParallel(
-        const int numThreads,
-        const double minVariance,
+        // minimum variance scaled by 255*255
+        const int64_t minVariance,
+        // minimum correlation in (-1, 1)
         const double minCorrelation,
         const int halfBlockWidth,
         const int halfBlockHeight,
         const int searchStart,
         const int searchStop,
-        const Eigen::MatrixXd& kernelx,
-        const Eigen::MatrixXd& kernely,
-        const Eigen::MatrixXd& leftImage,
-        const Eigen::MatrixXd& rightImage,
-        const vector<tuple<int, int>> &centers)
-    {
+        const Eigen::MatrixXf& kernelx,
+        const Eigen::MatrixXf& kernely,
+        const Eigen::MatrixX<int8_t>& leftImage,
+        const Eigen::MatrixX<int8_t>& rightImage,
+        const vector<tuple<int, int>> &centers
+    ) {
         size_t numBlocks = centers.size();
         vector<vector<StereoBlockMatch>> matches;
         matches.reserve(numThreads);
@@ -281,10 +288,12 @@ namespace FenrirEyes
         {
             int start = blocksPerThread * i;
             int end = min((int)numBlocks, blocksPerThread * (i + 1));
-            futures.push_back(
+            futures.push_back
+            (
                 async(launch::async, [&]
                     {
-                        return stereoBlockMatchingSequential(
+                        return stereoBlockMatchingSequential
+                        (
                             minVariance,
                             minCorrelation,
                             halfBlockWidth,
@@ -314,21 +323,21 @@ namespace FenrirEyes
     }
 
     void depthEstimationLoop(
-        const int numThreads,
-        const double minVariance,
+        // minimum variance scaled by 255*255
+        const int64_t minVariance,
+        // minimum correlation in (-1, 1)
         const double minCorrelation,
         const int halfBlockWidth,
         const int halfBlockHeight,
         const int searchStart,
         const int searchStop,
-        queue<vector<tuple<int, int>>> &incomingLeftEvents,
-        Eigen::MatrixXd &leftImage,
-        Eigen::MatrixXd &rightImage,
+        const Eigen::MatrixX<int8_t>& leftImage,
+        const Eigen::MatrixX<int8_t>& rightImage,
         queue<vector<StereoBlockMatch>> &outgoingEstimates
     ) {
         auto kernels = edgeKernels(min(2*halfBlockWidth, 2*halfBlockHeight));
-        Eigen::MatrixXd kernelx = get<0>(kernels);
-        Eigen::MatrixXd kernely = get<1>(kernels);
+        Eigen::MatrixXf kernelx = get<0>(kernels);
+        Eigen::MatrixXf kernely = get<1>(kernels);
 
         while (true)
         {
@@ -338,7 +347,8 @@ namespace FenrirEyes
                 incomingLeftEvents.pop();
                 int numEvents = incomingLeftEvents.size();
 
-                vector<vector<StereoBlockMatch>> matchResult = stereoBlockMatchingParallel(
+                vector<vector<StereoBlockMatch>> matchResult = stereoBlockMatchingParallel
+                (
                     numThreads,
                     minVariance,
                     minCorrelation,
@@ -350,13 +360,17 @@ namespace FenrirEyes
                     ref(kernely),
                     ref(leftImage),
                     ref(rightImage),
-                    ref(centers));
+                    ref(centers)
+                );
 
                 vector<StereoBlockMatch> result;
                 result.reserve(numEvents);
-                for(vector<StereoBlockMatch> outer : matchResult) {
-                    for(StereoBlockMatch match : outer) {
-                        if(match.pixelDisparity > -1) {
+                for(vector<StereoBlockMatch> outer : matchResult)
+                {
+                    for(StereoBlockMatch match : outer)
+                    {
+                        if(match.pixelDisparity > -1)
+                        {
                             result.push_back(match);
                         }
                     }
