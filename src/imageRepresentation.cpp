@@ -84,15 +84,24 @@ namespace FenrirEyes {
     }
 
     void asyncLowPassImageRepresentation(
+        const string serial,
         const cv::Size resolution,
-        const int decay,
-        const double gain,
+        const int64_t decay,
+        const int8_t gain,
         const cv::Mat undistortRectifyMat1,
         const cv::Mat undistortRectifyMat2,
         queue<dv::EventStore>& incomingEvents,
-        Eigen::MatrixXd& image,
+        Eigen::MatrixX<int8_t>& image,
         vector<int64_t>& timestamps
     ) {
+
+        // Open the stereo camera with camera names from calibration
+        auto camera  = dv::io::camera::open(serial);
+
+        // Make sure both cameras support event stream output, throw an error otherwise
+        if (!camera->isEventStreamAvailable()) {
+            throw dv::exceptions::RuntimeError("Input camera does not provide an event stream.");
+        }
 
         Eigen::MatrixXf map1, map2;
         cv::cv2eigen(undistortRectifyMat1, map1);
@@ -101,10 +110,10 @@ namespace FenrirEyes {
         Eigen::MatrixXi redistortRectifyMat1 = get<0>(inverted);
         Eigen::MatrixXi redistortRectifyMat2 = get<1>(inverted);
 
-        while (true) {
-            if (!incomingEvents.empty()) {
-                auto events = incomingEvents.front();
-                incomingEvents.pop();
+        while (camera->isRunning()) {
+            if (const auto events = camera->getNextEventBatch()) {
+                //auto events = incomingEvents.front();
+                //incomingEvents.pop();
 
                 // take every incoming event
                 for (int i = 0; i < events.size(); i++) {
@@ -119,10 +128,11 @@ namespace FenrirEyes {
                     // asynchronous low-pass filter
                     // only update the filter when new events occur
                     if ((ev.polarity() && val < 0.9) || (!ev.polarity() && val > 0.1)) {
-                        double diff = ev.polarity() ? gain : -gain;
-                        // timestamps are in microseconds, decay is in milliseconds
-                        double decayed = exp(1e-3 * (timestamps[resolution.width * y + x] - ev.timestamp()) / decay) * (val - 0.5);
-                        image(y, x) = decayed + diff + 0.5;
+                        int64_t diff = ev.polarity() ? gain : -gain;
+                        // timestamps are in microseconds, decay is in microseconds
+                        int64_t shifts = (timestamps[resolution.width * y + x] - ev.timestamp()) / decay;
+                        int8_t decayed = val >> shifts;
+                        image(y, x) = decayed + diff;
                         timestamps[resolution.width * y + x] = ev.timestamp();
                     }
                 }
@@ -133,6 +143,7 @@ namespace FenrirEyes {
     }
 
     void asyncLowPassImageRepresentationReturnEvents(
+        const string serial,
         const cv::Size resolution,
         const string hotPixelXFile,
         const string hotPixelYFile,
@@ -143,11 +154,18 @@ namespace FenrirEyes {
         const int maxEventsInBuffer,
         const cv::Mat undistortRectifyMat1,
         const cv::Mat undistortRectifyMat2,
-        queue<dv::EventStore>& incomingEvents,
         queue<vector<tuple<int, int>>>& outgoingEvents,
-        Eigen::MatrixXd& image,
+        Eigen::MatrixX<int8_t>& image,
         vector<int64_t>& timestamps
     ) {
+
+        // Open the stereo camera with camera names from calibration
+        auto camera  = dv::io::camera::open(serial);
+
+        // Make sure both cameras support event stream output, throw an error otherwise
+        if (!camera->isEventStreamAvailable()) {
+            throw dv::exceptions::RuntimeError("Input camera does not provide an event stream.");
+        }
 
         auto hotPixelsX = cnpy::npy_load(hotPixelXFile);
         auto hotPixelsY = cnpy::npy_load(hotPixelYFile);
@@ -174,10 +192,10 @@ namespace FenrirEyes {
 
         auto lastQPush = chrono::high_resolution_clock::now();
 
-        while (true) {
-            if (!incomingEvents.empty()) {
-                auto events = incomingEvents.front();
-                incomingEvents.pop();
+        while (camera->isRunning()) {
+            if (const auto events = camera->getNextEventBatch()) {
+                //auto events = incomingEvents.front();
+                //incomingEvents.pop();
 
                 for (size_t i = 0; i < events.size(); i++) {
                     auto ev = events[i];
@@ -206,10 +224,11 @@ namespace FenrirEyes {
                     // asynchronous low-pass filter
                     // only update the filter when new events occur
                     if ((ev.polarity() && val < 0.9) || (!ev.polarity() && val > 0.1)) {
-                        double diff = ev.polarity() ? gain : -gain;
-                        // timestamps are in microseconds, decay is in milliseconds
-                        double decayed = exp(1e-3 * (timestamps[resolution.width * y + x] - ev.timestamp()) / decay) * (val - 0.5);
-                        image(y, x) = decayed + diff + 0.5;
+                        int64_t diff = ev.polarity() ? gain : -gain;
+                        // timestamps are in microseconds, decay is in microseconds
+                        int64_t shifts = (timestamps[resolution.width * y + x] - ev.timestamp()) / decay;
+                        int8_t decayed = val >> shifts;
+                        image(y, x) = decayed + diff;
                         timestamps[resolution.width * y + x] = ev.timestamp();
                     }
                 }

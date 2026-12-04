@@ -5,15 +5,15 @@ namespace FenrirEyes
     using namespace chrono_literals;
     using namespace std;
 
-    tuple<Eigen::MatrixXd, Eigen::MatrixXd> edgeKernels(int width) {
-        double sigma = width / 2.0;
-        double s2 = sigma * sigma;
-        double center = (width - 1) / 2.0;
-        Eigen::MatrixXd kernelx(width, width);
+    tuple<Eigen::MatrixXf, Eigen::MatrixXf> edgeKernels(int width) {
+        float sigma = width / 2.0;
+        float s2 = sigma * sigma;
+        float center = (width - 1) / 2.0;
+        Eigen::MatrixXf kernelx(width, width);
         for (int i = 0; i < width; i++) {
             for (int j = 0; j < width; j++) {
-                double x = i - center;
-                double y = j - center;
+                float x = i - center;
+                float y = j - center;
                 kernelx(i, j) = -x * exp(-0.5 * (x*x + y*y) / s2) / s2;
             }
         }
@@ -22,19 +22,19 @@ namespace FenrirEyes
     }
 
     bool isHorizontalEdge(
-        const Eigen::MatrixXd& img,
-        const Eigen::MatrixXd& kernelx,
-        const Eigen::MatrixXd& kernely,
-        int y, int x)
-    {
+        const Eigen::MatrixX<int8_t>& img,
+        const Eigen::MatrixXf& kernelx,
+        const Eigen::MatrixXf& kernely,
+        int y, int x
+    ) {
         // make sure this didn't get flipped when refactoring into eigen!
-        double dx = 0.0, dy = 0.0;
+        float dx = 0.0, dy = 0.0;
         int w2 = (kernelx.rows() - 1) / 2;
         for (int i = 0; i < kernelx.rows(); i++) {
             for (int j = 0; j < kernelx.cols(); j++) {
                 int row = y + i - w2;
                 int col = x + j - w2;
-                double v = img(col, row);
+                float v = img(col, row);
                 dx += kernelx(i, j) * v;
                 dy += kernely(i, j) * v;
             }
@@ -44,7 +44,9 @@ namespace FenrirEyes
     }
 
     StereoBlockMatch matchSingleBlock(
-        const double minVariance,
+        // minimum variance scaled by 255*255
+        const int64_t minVariance,
+        // minimum correlation in (-1, 1)
         const double minCorrelation,
         const int halfBlockWidth,
         const int halfBlockHeight,
@@ -52,16 +54,18 @@ namespace FenrirEyes
         const int searchStop,
         const int centerX,
         const int centerY,
-        const Eigen::MatrixXd& kernelx,
-        const Eigen::MatrixXd& kernely,
-        const Eigen::MatrixXd& leftImage,
-        const Eigen::MatrixXd& rightImage)
-    {
-        const int blockWidth = 2 * halfBlockWidth + 1;
-        const int blockHeight = 2 * halfBlockHeight + 1;
-        const int blockArea = blockWidth * blockHeight;
-        const int leftX = centerX - halfBlockWidth;
-        const int topY = centerY - halfBlockHeight;
+        const Eigen::MatrixXf& kernelx,
+        const Eigen::MatrixXf& kernely,
+        // left and right image have range [-128, 127]
+        // but should be thought of as [-1, 1)
+        const Eigen::MatrixX<int8_t>& leftImage,
+        const Eigen::MatrixX<int8_t>& rightImage
+    ) {
+        const int64_t blockWidth = 2 * halfBlockWidth + 1;
+        const int64_t blockHeight = 2 * halfBlockHeight + 1;
+        const int64_t blockArea = blockWidth * blockHeight;
+        const int64_t leftX = centerX - halfBlockWidth;
+        const int64_t topY = centerY - halfBlockHeight;
 
         // Bounds check
         if (leftX < 0 || topY < 0 ||
@@ -80,32 +84,32 @@ namespace FenrirEyes
         // Eigen matrices are column-major by default; cache a row-major copy
         // of the left patch once so the inner loops stay cache-friendly.
         // (Alternatively store the whole images as RowMajor and index directly.)
-        Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>
+        Eigen::Matrix<int8_t, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>
             leftPatch(blockHeight, blockWidth);
         for (int y = 0; y < blockHeight; y++)
             for (int x = 0; x < blockWidth; x++)
                 leftPatch(y, x) = leftImage(topY + y, leftX + x);
 
         // Compute left mean and variance
-        double leftSum = 0, leftSumSq = 0;
+        int64_t leftSum = 0, leftSumSq = 0;
         for (int y = 0; y < blockHeight; y++)
         {
             for (int x = 0; x < blockWidth; x++)
             {
-                const double val = leftPatch(y, x);
+                const int64_t val = (int64_t)leftPatch(y, x);
                 leftSum += val;
                 leftSumSq += val * val;
             }
         }
         //const double leftMean = leftSum / blockArea;
-        const double leftVariance = (leftSumSq - leftSum * leftSum / blockArea) / (blockArea - 1);
+        const int64_t leftVariance = (leftSumSq - leftSum * leftSum / blockArea);
 
-        if (leftVariance < minVariance)
+        if (leftVariance < minVariance * (blockArea - 1))
         {
             return {centerX, centerY, -1};
         }
 
-        const int maxDisparity = min(searchStop, leftX + 1);
+        const int64_t maxDisparity = min(searchStop, leftX + 1);
         if (maxDisparity < 0)
         {
             return {centerX, centerY, -1};
@@ -113,28 +117,28 @@ namespace FenrirEyes
 
         // Initial right patch at disparity 0 (direct element access)
         // Compute initial statistics
-        double rightSum = 0, rightSumSq = 0, sumXY = 0;
+        int64_t rightSum = 0, rightSumSq = 0, sumXY = 0;
         for (int y = 0; y < blockHeight; y++)
         {
             for (int x = 0; x < blockWidth; x++)
             {
-                const double lv = leftPatch(y, x);
-                const double rv = rightImage(topY + y, leftX + x - searchStart);
+                const int64_t lv = (int64_t)leftPatch(y, x);
+                const int64_t rv = (int64_t)rightImage(topY + y, leftX + x - searchStart);
                 rightSum += rv;
                 rightSumSq += rv * rv;
                 sumXY += lv * rv;
             }
         }
 
-        double variance = (rightSumSq - rightSum * rightSum / blockArea) / (blockArea - 1);
-        double covariance = (sumXY - leftSum * rightSum / blockArea) / (blockArea - 1);
+        int64_t variance = (rightSumSq - rightSum * rightSum / blockArea);
+        int64_t covariance = (sumXY - leftSum * rightSum / blockArea);
 
         double bestCorrelation = minCorrelation;
         int pixelDisparity = -1;
 
-        if (variance > minVariance)
+        if (variance > minVariance * (blockArea - 1))
         {
-            const double correlation = covariance / sqrt(leftVariance * variance);
+            double correlation = covariance / sqrt(leftVariance*variance);
             if (correlation > bestCorrelation)
             {
                 bestCorrelation = correlation;
@@ -143,10 +147,10 @@ namespace FenrirEyes
         }
 
         // Store last column sums for sliding window
-        double lastColSum = 0, lastColSqSum = 0;
+        int64_t lastColSum = 0, lastColSqSum = 0;
         for (int y = 0; y < blockHeight; y++)
         {
-            const double val = rightImage(topY + y, leftX - searchStart + blockWidth - 1);
+            const int64_t val = (int64_t)rightImage(topY + y, leftX - searchStart + blockWidth - 1);
             lastColSum += val;
             lastColSqSum += val * val;
         }
@@ -161,10 +165,10 @@ namespace FenrirEyes
             }
 
             // Compute new column sums
-            double newColSum = 0, newColSqSum = 0;
+            int64_t newColSum = 0, newColSqSum = 0;
             for (int y = 0; y < blockHeight; y++)
             {
-                const double val = rightImage(topY + y, rightX);
+                const int64_t val = (int64_t)rightImage(topY + y, rightX);
                 newColSum += val;
                 newColSqSum += val * val;
             }
@@ -178,7 +182,7 @@ namespace FenrirEyes
             lastColSqSum = 0;
             for (int y = 0; y < blockHeight; y++)
             {
-                const double val = rightImage(topY + y, rightX + blockWidth - 1);
+                const int64_t val = (int64_t)rightImage(topY + y, rightX + blockWidth - 1);
                 lastColSum += val;
                 lastColSqSum += val * val;
             }
@@ -189,22 +193,23 @@ namespace FenrirEyes
             {
                 for (int x = 0; x < blockWidth; x++)
                 {
-                    sumXY += leftPatch(y, x) * rightImage(topY + y, rightX + x);
+                    sumXY += ((int64_t)leftPatch(y, x)) * ((int64_t)rightImage(topY + y, rightX + x));
                 }
             }
 
-            variance = (rightSumSq - rightSum * rightSum / blockArea) / (blockArea - 1);
-            covariance = (sumXY - leftSum * rightSum / blockArea) / (blockArea - 1);
+            variance = (rightSumSq - rightSum * rightSum / blockArea);
+            covariance = (sumXY - leftSum * rightSum / blockArea);
 
-            if (variance > minVariance)
+            if (variance > minVariance * (blockArea - 1))
             {
-                const double correlation = covariance / sqrt(leftVariance * variance);
+                double correlation = covariance / sqrt(leftVariance*variance);
                 if (correlation > bestCorrelation)
                 {
                     bestCorrelation = correlation;
                     pixelDisparity = disparity;
                 }
             }
+
         }
         StereoBlockMatch result = {centerX, centerY, pixelDisparity};
 
