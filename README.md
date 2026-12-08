@@ -41,6 +41,12 @@ Really nice settings for nearby depth estimation at 20Hz:
 build/DepthDemo --calibration-json fenrir_calibration.json --hot-pixels-dir hot_pixels_fenrir --sbm-num-threads 12  --max-events-in-buffer 12000 --client-addr 172.16.222.30 --read-camera-ms 50 --sbm-search-start 100 --sbm-search-stop 200 --sbm-min-correlation 0.7 --sbm-event-downsampling 10
 ```
 
+Nice settings on hugin:
+
+```
+build/DepthDemo --calibration-json mimir_jr_calibration.json --hot-pixels-dir hot_pixels_fenrir --sbm-num-threads 28  --read-camera-ms 50 --max-events-in-buffer 7000 --event-accumulator-ms 100
+```
+
 ## Depth Perception Demo Rendered on Client
 
 Rendering on FenrirEyes and sending the GUI over SSH creates unnecessary overhead. Run the client script from the directory of this repository
