@@ -64,7 +64,7 @@ namespace FenrirEyes
         const int topY = centerY - halfBlockHeight;
 
         // Bounds check
-        if (leftX < 0 || topY < 0 ||
+        if (leftX < searchStart || topY < 0 ||
             leftX + blockWidth > leftImage.cols() ||
             topY + blockHeight > leftImage.rows())
         {
